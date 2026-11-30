@@ -4,7 +4,7 @@
 #include <limits>
 #include <memory>
 #include <exception>
-
+   
 #include "../../Exceptions/InvalidDataException.h"
 #include "../../Exceptions/DuplicateHallException.h"
 #include "../../Exceptions/CapacityExceededException.h"

@@ -250,7 +250,6 @@ void findPerformance(
             startIndex
         );
     }
-
     if (!found) {
         std::cout << "Спектакль не найден.\n";
     }
