@@ -244,8 +244,8 @@ void findPerformance(
         startIndex = *result + 1;
 
         result = catalog.findIf(
-            [&title](const std::shared_ptr<Performance>& performance) {
-                return performance && performance->getTitle() == title;
+            [&title] (const std::shared_ptr<Performance>& performance) {
+            performance && performance->getTitle () == title;
             },
             startIndex
         );
