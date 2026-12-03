@@ -117,45 +117,24 @@ if (selectPerformance(catalog, index)) {
 }
 }
 
-void removePerformance(Hall& hall) {
-const auto& performances = hall.getPerformances();
+void removePerformance(
+    Hall& hall,
+    const Collection<std::shared_ptr<Performance>>& catalog) {
 
-if (performances.empty()) {
-    std::cout << "Репертуар пуст.\n";
-    return;
-}
+    int index = 0;
 
-std::cout << "\nРепертуар зала:\n";
 
-for (std::size_t i = 0; i < performances.size(); ++i) {
-    if (performances[i]) {
-        std::cout << i + 1 << ". "
-                  << performances[i]->getTitle() << " ("
-                  << performances[i]->getType() << ")\n";
+    if (!selectPerformance(catalog, index)) {
+        return;
     }
-}
 
-int index = 0;
-std::cout << "Выберите номер спектакля для удаления: ";
+    const auto& selected = catalog[static_cast<std::size_t>(index)];
 
-if (!readNumber(index)) {
-    return;
-}
-
-if (index < 1 || index > static_cast<int>(performances.size())) {
-    std::cout << "Указан неверный номер спектакля.\n";
-    return;
-}
-
-const auto& selected =
-    performances[static_cast<std::size_t>(index - 1)];
-
-if (!selected) {
-    std::cout << "Не удалось получить спектакль.\n";
-    return;
-}
-
-hall -= *selected;
+    if (!selected) {
+        std::cout << "Не удалось получить спектакль.\n";
+        return;
+    }
+    hall -= *selected;
 }
 
 void changeCapacity(Hall& hall) {
@@ -194,7 +173,7 @@ case 3:
     addPerformance(hall, catalog);
     break;
 case 4:
-    removePerformance(hall);
+    removePerformance(hall,catalog);
     break;
 case 5:
     changeCapacity(hall);
