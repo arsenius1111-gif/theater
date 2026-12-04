@@ -380,7 +380,7 @@ void iterateCollection(
         });
 }
 
-} // namespace
+} 
 
 void PerformanceMenu::showAll(
     const Collection<std::shared_ptr<Performance>>& catalog) {
