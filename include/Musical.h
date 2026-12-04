@@ -20,7 +20,7 @@ public:
     bool getHasLiveBand() const;
     void setHasLiveBand(bool value);
 
-    // Специальный метод: определяет тип мюзикла
+    
     std::string getMusicalType() const;
 
     std::string getType() const override;
