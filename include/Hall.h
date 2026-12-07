@@ -1,3 +1,4 @@
+
 #ifndef HALL_H
 #define HALL_H
 
@@ -18,6 +19,8 @@ public:
     int getNumber() const;
     int getCapacity() const;
     int getTicketsSold() const;
+
+    void restoreTicketsSold(int sold);
 
     void setCapacity(int newCapacity);
 

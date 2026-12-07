@@ -1,7 +1,9 @@
+
 #ifndef PERFORMANCEMENU_H
 #define PERFORMANCEMENU_H
 
 #include "Performance.h"
+#include "Hall.h"
 #include "Collection.h"
 #include <memory>
 
@@ -19,7 +21,8 @@ public:
     static void showInheritanceDemo();
 
     static void manageCollection(
-        Collection<std::shared_ptr<Performance>>& catalog);
+        Collection<std::shared_ptr<Performance>>& catalog,
+        Collection<Hall>& halls);
 };
 
 #endif

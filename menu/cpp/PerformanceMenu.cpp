@@ -3,13 +3,15 @@
 #include "Ballet.h"
 #include "Musical.h"
 #include "Opera.h"
+#include "../../include/Storage.h"
+#include "../../include/InputValidation.h"
 
 #include "../../Exceptions/InvalidDataException.h"
 #include "../../Exceptions/OutOfRangeException.h"
 
 #include <algorithm>
+#include <charconv>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <ranges>
 #include <string>
@@ -18,16 +20,38 @@
 namespace {
 
 bool readChoice(int& choice) {
-    if (std::cin >> choice) {
-        return true;
+    std::string line;
+
+    if (!std::getline(std::cin >> std::ws, line)) {
+        Storage::log(
+            "ОШИБКА ввода: не удалось прочитать число в меню спектаклей.");
+        return false;
     }
 
-    std::cin.clear();
-    std::cin.ignore(
-        (std::numeric_limits<std::streamsize>::max)(), '\n');
+    line = trimText(line);
 
-    std::cout << "Ошибка ввода. Введите число.\n";
-    return false;
+    int parsed = 0;
+    const char* begin = line.data();
+    const char* end = begin + line.size();
+
+    const auto result = std::from_chars(begin, end, parsed);
+
+    if (line.empty() ||
+        result.ec != std::errc{} ||
+        result.ptr != end) {
+
+        std::cout << "Ошибка ввода. Введите только целое число "
+                     "без дополнительных символов.\n";
+
+        Storage::log(
+            "ОШИБКА ввода: некорректное числовое значение "
+            "в меню спектаклей: " + line);
+
+        return false;
+    }
+
+    choice = parsed;
+    return true;
 }
 
 std::shared_ptr<Performance> createPerformance() {
@@ -50,24 +74,30 @@ std::shared_ptr<Performance> createPerformance() {
 
     std::string title;
     std::string director;
+
     int duration = 0;
     int ageRestriction = 0;
 
     std::cout << "Введите название: ";
-    std::cin >> std::ws;
     std::getline(std::cin, title);
 
-    if (title.empty()) {
+    title = trimText(title);
+
+    if (!isValidText(title, 150)) {
         throw InvalidDataException(
-            "Название спектакля не может быть пустым.");
+            "Название спектакля не должно быть пустым "
+            "или содержать недопустимые символы.");
     }
 
     std::cout << "Введите режиссёра: ";
     std::getline(std::cin, director);
 
-    if (director.empty()) {
+    director = trimText(director);
+
+    if (!isValidPersonName(director)) {
         throw InvalidDataException(
-            "Имя режиссёра не может быть пустым.");
+            "Имя режиссёра может содержать только буквы, "
+            "пробелы, дефис, апостроф и точку.");
     }
 
     std::cout << "Введите длительность в минутах: ";
@@ -108,7 +138,8 @@ std::shared_ptr<Performance> createPerformance() {
         }
 
         return std::make_shared<Ballet>(
-            title, director, duration, ageRestriction, dancersCount);
+            title, director, duration,
+            ageRestriction, dancersCount);
     }
 
     case 2: {
@@ -126,14 +157,15 @@ std::shared_ptr<Performance> createPerformance() {
         }
 
         return std::make_shared<Opera>(
-            title, director, duration, ageRestriction,
-            recitatives == 1);
+            title, director, duration,
+            ageRestriction, recitatives == 1);
     }
 
     case 3: {
         int liveBand = 0;
 
-        std::cout << "Есть ли живая музыкальная группа? (1 — да, 0 — нет): ";
+        std::cout
+            << "Есть ли живая музыкальная группа? (1 — да, 0 — нет): ";
 
         if (!readChoice(liveBand)) {
             return nullptr;
@@ -145,8 +177,8 @@ std::shared_ptr<Performance> createPerformance() {
         }
 
         return std::make_shared<Musical>(
-            title, director, duration, ageRestriction,
-            liveBand == 1);
+            title, director, duration,
+            ageRestriction, liveBand == 1);
     }
 
     default:
@@ -161,6 +193,7 @@ void managePerformance(Performance& performance) {
     while (running) {
         std::cout << "\n========== УПРАВЛЕНИЕ: "
                   << performance.getType() << " ==========\n";
+
         std::cout << "1. Показать информацию\n";
         std::cout << "2. Выполнить специальное действие\n";
         std::cout << "3. Изменить название\n";
@@ -187,15 +220,21 @@ void managePerformance(Performance& performance) {
                 std::string title;
 
                 std::cout << "Введите новое название: ";
-                std::cin >> std::ws;
                 std::getline(std::cin, title);
 
-                if (title.empty()) {
+                title = trimText(title);
+
+                if (!isValidText(title, 150)) {
                     throw InvalidDataException(
-                        "Название не может быть пустым.");
+                        "Название не должно быть пустым "
+                        "или содержать недопустимые символы.");
                 }
 
                 performance.setTitle(title);
+
+                Storage::log(
+                    "Изменено название спектакля: " + title + ".");
+
                 std::cout << "Название успешно изменено.\n";
                 break;
             }
@@ -210,25 +249,31 @@ void managePerformance(Performance& performance) {
         }
         catch (const InvalidDataException& e) {
             std::cout << "Ошибка данных: " << e.what() << '\n';
+
+            Storage::log(
+                std::string("ОШИБКА данных при управлении спектаклем: ")
+                + e.what());
         }
     }
 }
 
 void findPerformance(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     std::string title;
 
     std::cout << "Введите название спектакля для поиска: ";
-    std::cin >> std::ws;
     std::getline(std::cin, title);
+
+    title = trimText(title);
 
     std::size_t startIndex = 0;
     bool found = false;
 
     auto result = catalog.findIf(
         [&title](const std::shared_ptr<Performance>& performance) {
-            return performance && performance->getTitle() == title;
+            return performance &&
+                   performance->getTitle() == title;
         },
         startIndex
     );
@@ -244,8 +289,9 @@ void findPerformance(
         startIndex = *result + 1;
 
         result = catalog.findIf(
-            [&title] (const std::shared_ptr <Performance>& performance){
-                return performance && performance->getTitle () == title;
+            [&title](const std::shared_ptr<Performance>& performance) {
+                return performance &&
+                       performance->getTitle() == title;
             },
             startIndex
         );
@@ -257,13 +303,14 @@ void findPerformance(
 }
 
 void findPerformanceByDirector(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     std::string director;
 
     std::cout << "Введите имя или фамилию режиссёра: ";
-    std::cin >> std::ws;
     std::getline(std::cin, director);
+
+    director = trimText(director);
 
     std::size_t startIndex = 0;
     bool found = false;
@@ -296,8 +343,9 @@ void findPerformanceByDirector(
 }
 
 void removePerformance(
-    Collection<std::shared_ptr<Performance>>& catalog) {
-
+    Collection<std::shared_ptr<Performance>>& catalog,
+    Collection<Hall>& halls
+) {
     if (catalog.empty()) {
         std::cout << "Коллекция пуста.\n";
         return;
@@ -319,14 +367,51 @@ void removePerformance(
         return;
     }
 
-    if (catalog.removeAt(static_cast<std::size_t>(index - 1))) {
+    const auto selected =
+        catalog[static_cast<std::size_t>(index - 1)];
+
+    const std::string removedTitle = selected
+        ? selected->getTitle()
+        : std::string("<пустой элемент>");
+
+    // Сначала удаляем связи из репертуаров залов,
+    // затем сам объект из каталога.
+    if (selected) {
+        for (Hall& hall : halls) {
+            auto& repertoire = hall.getPerformances();
+
+            while (true) {
+                const auto linkedIndex = repertoire.findIf(
+                    [&selected](
+                        const std::shared_ptr<Performance>& item
+                    ) {
+                        return item &&
+                               item.get() == selected.get();
+                    });
+
+                if (!linkedIndex.has_value()) {
+                    break;
+                }
+
+                repertoire.removeAt(*linkedIndex);
+            }
+        }
+    }
+
+    if (catalog.removeAt(
+            static_cast<std::size_t>(index - 1))) {
+
+        Storage::log(
+            "Удалён спектакль из каталога: " + removedTitle +
+            "; связанные записи удалены из репертуаров залов.");
+
         std::cout << "Элемент успешно удалён.\n";
     }
 }
 
 void getPerformance(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     if (catalog.empty()) {
         std::cout << "Коллекция пуста.\n";
         return;
@@ -351,15 +436,14 @@ void getPerformance(
 
     if (performance) {
         performance->displayInfo();
-    }
-    else {
+    } else {
         std::cout << "Элемент не содержит спектакль.\n";
     }
 }
 
 void iterateCollection(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     if (catalog.empty()) {
         std::cout << "Коллекция пуста.\n";
         return;
@@ -371,7 +455,9 @@ void iterateCollection(
 
     std::ranges::for_each(
         catalog,
-        [&index](const std::shared_ptr<Performance>& performance) {
+        [&index](
+            const std::shared_ptr<Performance>& performance
+        ) {
             std::cout << "\nЭлемент " << index++ << ":\n";
 
             if (performance) {
@@ -383,8 +469,8 @@ void iterateCollection(
 } // namespace
 
 void PerformanceMenu::showAll(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     std::cout << "\n========== КАТАЛОГ СПЕКТАКЛЕЙ ==========\n";
 
     if (catalog.empty()) {
@@ -404,29 +490,40 @@ void PerformanceMenu::showAll(
 }
 
 void PerformanceMenu::create(
-    Collection<std::shared_ptr<Performance>>& catalog) {
-
+    Collection<std::shared_ptr<Performance>>& catalog
+) {
     std::cout << "\n========== ДОБАВЛЕНИЕ СПЕКТАКЛЯ ==========\n";
 
     try {
-        std::shared_ptr<Performance> performance = createPerformance();
+        std::shared_ptr<Performance> performance =
+            createPerformance();
 
         if (!performance) {
             std::cout << "Спектакль не добавлен.\n";
             return;
         }
 
+        const std::string createdTitle = performance->getTitle();
+
         catalog.add(std::move(performance));
+
+        Storage::log(
+            "Добавлен спектакль в каталог: " + createdTitle + ".");
+
         std::cout << "Спектакль добавлен в каталог.\n";
-    }
-    catch (const InvalidDataException& e) {
-        std::cout << "Ошибка создания спектакля: " << e.what() << '\n';
+
+    } catch (const InvalidDataException& e) {
+        std::cout << "Ошибка создания спектакля: "
+                  << e.what() << '\n';
+
+        Storage::log(
+            std::string("ОШИБКА создания спектакля: ") + e.what());
     }
 }
 
 void PerformanceMenu::compare(
-    const Collection<std::shared_ptr<Performance>>& catalog) {
-
+    const Collection<std::shared_ptr<Performance>>& catalog
+) {
     if (catalog.size() < 2) {
         std::cout << "Для сравнения нужны минимум два спектакля.\n";
         return;
@@ -451,12 +548,16 @@ void PerformanceMenu::compare(
 
     if (i1 < 1 || i1 > static_cast<int>(catalog.size()) ||
         i2 < 1 || i2 > static_cast<int>(catalog.size())) {
+
         std::cout << "Указан неверный номер спектакля.\n";
         return;
     }
 
-    const auto& first = catalog[static_cast<std::size_t>(i1 - 1)];
-    const auto& second = catalog[static_cast<std::size_t>(i2 - 1)];
+    const auto& first =
+        catalog[static_cast<std::size_t>(i1 - 1)];
+
+    const auto& second =
+        catalog[static_cast<std::size_t>(i2 - 1)];
 
     if (!first || !second) {
         std::cout << "Не удалось сравнить спектакли.\n";
@@ -467,18 +568,15 @@ void PerformanceMenu::compare(
 
     if (*first == *second) {
         std::cout << "Спектакли имеют одинаковое название.\n";
-    }
-    else {
+    } else {
         std::cout << "Названия спектаклей различаются.\n";
     }
 
     if (*first < *second) {
         std::cout << "Первый спектакль короче второго.\n";
-    }
-    else if (*first > *second) {
+    } else if (*first > *second) {
         std::cout << "Первый спектакль длиннее второго.\n";
-    }
-    else {
+    } else {
         std::cout << "Длительности спектаклей равны.\n";
     }
 }
@@ -534,8 +632,9 @@ void PerformanceMenu::showInheritanceDemo() {
 }
 
 void PerformanceMenu::manageCollection(
-    Collection<std::shared_ptr<Performance>>& catalog) {
-
+    Collection<std::shared_ptr<Performance>>& catalog,
+    Collection<Hall>& halls
+) {
     bool running = true;
 
     while (running) {
@@ -576,7 +675,7 @@ void PerformanceMenu::manageCollection(
                 break;
 
             case 5:
-                removePerformance(catalog);
+                removePerformance(catalog, halls);
                 break;
 
             case 6:
@@ -602,9 +701,17 @@ void PerformanceMenu::manageCollection(
         }
         catch (const OutOfRangeException& e) {
             std::cout << "Ошибка индекса: " << e.what() << '\n';
+
+            Storage::log(
+                std::string("ОШИБКА индекса в коллекции спектаклей: ")
+                + e.what());
         }
         catch (const InvalidDataException& e) {
             std::cout << "Ошибка данных: " << e.what() << '\n';
+
+            Storage::log(
+                std::string("ОШИБКА данных в коллекции спектаклей: ")
+                + e.what());
         }
     }
 }
