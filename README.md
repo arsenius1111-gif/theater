@@ -21,6 +21,9 @@
 - Просмотр полной информации о зале.
 - Просмотр аналитики зала.
 - Интерактивная демонстрация полиморфизма.
+- Сохранение и загрузка состояния системы (`data/state.txt`).
+- Журнал действий с уровнями INFO / WARNING / ERROR (`data/theater.log`).
+- Текстовый отчёт о состоянии театра (`data/report.txt`).
 
 ## Используемые технологии
 
@@ -34,27 +37,72 @@
 
 ```text
 theater/
+├── data/                      создаётся программой автоматически
+│   ├── state.txt              сохранённое состояние
+│   ├── report.txt             текстовый отчёт
+│   └── theater.log            журнал действий
+├── Exceptions/                классы исключений
 ├── include/
-│   ├── Performance.h
-│   ├── Hall.h
-│   ├── Ballet.h
-│   ├── Opera.h
-│   └── Musical.h
-├── src/
-│   ├── Performance.cpp
-│   ├── Hall.cpp
-│   ├── Ballet.cpp
-│   ├── Opera.cpp
-│   └── Musical.cpp
+│   ├── Performance.h, Ballet.h, Opera.h, Musical.h, Hall.h, Collection.h
+│   ├── InputValidation.h      проверки текстовых полей
+│   ├── InputReader.h          безопасное чтение целых чисел
+│   ├── DataPaths.h            пути к файлам в папке data
+│   ├── Logger.h               журнал (низкий уровень)
+│   ├── StateIO.h              чтение/запись записей state.txt (низкий уровень)
+│   ├── PerformanceTraits.h    код типа и особая характеристика спектакля
+│   ├── Report.h               текст отчёта (низкий уровень)
+│   └── Storage.h              сохранить / загрузить / отчёт (высокий уровень)
+├── src/                       реализации (.cpp) для заголовков из include/
 ├── menu/
-│   ├── header/
-│   │   ├── MainMenu.h
-│   │   ├── HallMenu.h
-│   │   └── PerformanceMenu.h
-│   └── cpp/
-│       ├── MainMenu.cpp
-│       ├── HallMenu.cpp
-│       └── PerformanceMenu.cpp
+│   ├── header/  MainMenu.h, HallMenu.h, PerformanceMenu.h, FileMenu.h
+│   └── cpp/     MainMenu.cpp, HallMenu.cpp, PerformanceMenu.cpp, FileMenu.cpp
 ├── main.cpp
 ├── .gitignore
 └── README.md
+```
+
+## Работа с файлами (лабораторная работа №7)
+
+Главное меню → «8. Работа с файлами»:
+
+1. Сохранить состояние системы.
+2. Загрузить состояние системы.
+3. Сформировать текстовый отчёт.
+4. Просмотреть журнал действий (последние 50 записей).
+5. Показать расположение файлов.
+6. Вернуться в главное меню.
+
+Состояние автоматически сохраняется после изменений и при выходе.
+
+### Формат state.txt
+
+Каждая секция начинается со счётчика записей и заканчивается маркером конца:
+
+```text
+THEATER_STATE 2
+PERFORMANCES 2
+PERFORMANCE 0 OPERA "Гамлет" "Уильям Шекспир" "Опера" 150 16 1
+PERFORMANCE 1 BALLET "Щелкунчик" "Пётр Чайковский" "Балет" 120 6 24
+END_PERFORMANCES
+HALLS 1
+HALL 1 100 30 2 0 1
+END_HALLS
+END_STATE
+```
+
+Запись зала: номер, вместимость, продано билетов, число связей и ID
+спектаклей из репертуара. При ошибке загрузки текущие данные не меняются.
+
+### Формат журнала
+
+```text
+[2026-12-07 18:30:15] INFO: Программа запущена.
+[2026-12-07 18:31:02] WARNING: Некорректный ввод числа (главное меню): «abc».
+[2026-12-07 18:33:45] ERROR: Загрузка состояния отклонена [InvalidDataException]: ...
+```
+
+### Сборка
+
+```text
+g++ -std=c++20 -Iinclude -Imenu/header main.cpp src/*.cpp menu/cpp/*.cpp -o theater
+```

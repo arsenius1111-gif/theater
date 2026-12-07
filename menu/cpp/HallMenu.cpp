@@ -1,9 +1,8 @@
-
 #include "HallMenu.h"
-#include "../../include/Storage.h"
+#include "../../include/InputReader.h"
 #include "../../include/InputValidation.h"
+#include "../../include/Logger.h"
 
-#include <charconv>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -18,48 +17,13 @@
 namespace {
 
 bool readNumber(int& value) {
-    std::string line;
-
-    if (!std::getline(std::cin >> std::ws, line)) {
-        Storage::log(
-            "ОШИБКА ввода: не удалось прочитать число в меню залов.");
-        return false;
-    }
-
-    line = trimText(line);
-
-    if (line.empty()) {
-        std::cout << "Ошибка ввода. Введите целое число.\n";
-        Storage::log(
-            "ОШИБКА ввода: пустое значение вместо числа в меню залов.");
-        return false;
-    }
-
-    int parsed = 0;
-
-    const char* begin = line.data();
-    const char* end = begin + line.size();
-
-    const auto result = std::from_chars(begin, end, parsed);
-
-    if (result.ec != std::errc{} || result.ptr != end) {
-        std::cout << "Ошибка ввода. Введите только целое число "
-                     "без дополнительных символов.\n";
-
-        Storage::log(
-            "ОШИБКА ввода: некорректное числовое значение в меню залов: "
-            + line);
-
-        return false;
-    }
-
-    value = parsed;
-    return true;
+    return InputReader::readInteger(value, "меню залов");
 }
 
 bool selectHall(const Collection<Hall>& halls, int& index) {
     if (halls.empty()) {
         std::cout << "Залов пока нет.\n";
+        Logger::warning("Управление залами: залов пока нет.");
         return false;
     }
 
@@ -80,7 +44,8 @@ bool selectHall(const Collection<Hall>& halls, int& index) {
 
     if (index < 1 || index > static_cast<int>(halls.size())) {
         std::cout << "Такого зала нет.\n";
-        Storage::log("ОШИБКА: выбран несуществующий зал.");
+        Logger::warning(
+            "Выбран несуществующий зал: " + std::to_string(index) + ".");
         return false;
     }
 
@@ -94,6 +59,7 @@ bool selectPerformance(
 ) {
     if (catalog.empty()) {
         std::cout << "Каталог спектаклей пуст.\n";
+        Logger::warning("Выбор спектакля: каталог пуст.");
         return false;
     }
 
@@ -116,8 +82,9 @@ bool selectPerformance(
 
     if (index < 1 || index > static_cast<int>(catalog.size())) {
         std::cout << "Такого спектакля нет.\n";
-        Storage::log(
-            "ОШИБКА: выбран несуществующий спектакль для репертуара.");
+        Logger::warning(
+            "Выбран несуществующий спектакль для репертуара: "
+            + std::to_string(index) + ".");
         return false;
     }
 
@@ -125,8 +92,8 @@ bool selectPerformance(
 
     if (!catalog[static_cast<std::size_t>(index)]) {
         std::cout << "Не удалось получить спектакль.\n";
-        Storage::log(
-            "ОШИБКА: выбранный элемент каталога не содержит спектакль.");
+        Logger::error(
+            "Выбранный элемент каталога не содержит спектакль.");
         return false;
     }
 
@@ -141,11 +108,13 @@ void sellTickets(Hall& hall) {
     if (readNumber(count)) {
         hall.sellTickets(count);
 
-        Storage::log(
+        Logger::info(
             "Продажа билетов: зал №"
             + std::to_string(hall.getNumber())
-            + ", количество: "
-            + std::to_string(count) + ".");
+            + ", продано " + std::to_string(count)
+            + ", всего продано "
+            + std::to_string(hall.getTicketsSold())
+            + " из " + std::to_string(hall.getCapacity()) + ".");
     }
 }
 
@@ -158,12 +127,13 @@ void addPerformance(
     if (selectPerformance(catalog, index)) {
         hall += catalog[static_cast<std::size_t>(index)];
 
-        Storage::log(
+        Logger::info(
             "В репертуар зала №"
             + std::to_string(hall.getNumber())
             + " добавлен спектакль: "
             + catalog[static_cast<std::size_t>(index)]->getTitle()
-            + ".");
+            + " (в репертуаре: "
+            + std::to_string(hall.getPerformances().size()) + ").");
     }
 }
 
@@ -182,6 +152,7 @@ void removePerformance(
 
     if (!selected) {
         std::cout << "Не удалось получить спектакль.\n";
+        Logger::error("Выбранный элемент каталога не содержит спектакль.");
         return;
     }
 
@@ -189,10 +160,12 @@ void removePerformance(
 
     hall -= *selected;
 
-    Storage::log(
+    Logger::info(
         "Из репертуара зала №"
         + std::to_string(hall.getNumber())
-        + " удалён спектакль: " + title + ".");
+        + " удалён спектакль: " + title
+        + " (в репертуаре: "
+        + std::to_string(hall.getPerformances().size()) + ").");
 }
 
 void changeCapacity(Hall& hall) {
@@ -201,12 +174,15 @@ void changeCapacity(Hall& hall) {
     std::cout << "Введите новую вместимость: ";
 
     if (readNumber(capacity)) {
+        const int oldCapacity = hall.getCapacity();
+
         hall.setCapacity(capacity);
 
-        Storage::log(
+        Logger::info(
             "Изменена вместимость зала №"
             + std::to_string(hall.getNumber())
-            + ": " + std::to_string(capacity) + ".");
+            + ": " + std::to_string(oldCapacity)
+            + " -> " + std::to_string(capacity) + ".");
     }
 }
 
@@ -231,7 +207,7 @@ void processHallChoice(
     case 1:
         hall.displayFullInfo();
 
-        Storage::log(
+        Logger::info(
             "Просмотрена информация о зале №"
             + std::to_string(hall.getNumber()) + ".");
         break;
@@ -255,7 +231,7 @@ void processHallChoice(
     case 6:
         printHallAnalytics(hall);
 
-        Storage::log(
+        Logger::info(
             "Просмотрена аналитика зала №"
             + std::to_string(hall.getNumber()) + ".");
         break;
@@ -266,8 +242,10 @@ void processHallChoice(
 
     default:
         std::cout << "Такого пункта меню нет.\n";
-        Storage::log(
-            "ОШИБКА: выбран несуществующий пункт меню зала.");
+        Logger::warning(
+            "Выбран несуществующий пункт меню зала №"
+            + std::to_string(hall.getNumber()) + ": "
+            + std::to_string(choice) + ".");
     }
 }
 
@@ -312,24 +290,22 @@ void HallMenu::create(Collection<Hall>& halls) {
 
         std::cout << "Зал успешно создан.\n";
 
-        Storage::log(
+        Logger::info(
             "Создан зал №" + std::to_string(number)
-            + " вместимостью " + std::to_string(capacity) + ".");
+            + " вместимостью " + std::to_string(capacity)
+            + " (всего залов: " + std::to_string(halls.size()) + ").");
 
     } catch (const DuplicateHallException& e) {
         std::cout << "Ошибка создания зала: "
                   << e.what() << '\n';
 
-        Storage::log(
-            std::string("ОШИБКА создания зала: ") + e.what());
+        Logger::exception("Создание зала", e);
 
     } catch (const InvalidDataException& e) {
         std::cout << "Некорректные данные: "
                   << e.what() << '\n';
 
-        Storage::log(
-            std::string("ОШИБКА данных при создании зала: ")
-            + e.what());
+        Logger::exception("Создание зала: некорректные данные", e);
     }
 }
 
@@ -344,6 +320,9 @@ void HallMenu::manage(
     }
 
     Hall& hall = halls[static_cast<std::size_t>(index)];
+
+    Logger::info(
+        "Открыто управление залом №" + std::to_string(hall.getNumber()) + ".");
 
     bool running = true;
 
@@ -366,37 +345,41 @@ void HallMenu::manage(
             std::cout << "Ошибка вместимости: "
                       << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА продажи билетов: ") + e.what());
+            Logger::exception(
+                "Зал №" + std::to_string(hall.getNumber())
+                + ": превышена вместимость", e);
 
         } catch (const InvalidDataException& e) {
             std::cout << "Некорректные данные: "
                       << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА данных в меню зала: ") + e.what());
+            Logger::exception(
+                "Зал №" + std::to_string(hall.getNumber())
+                + ": некорректные данные", e);
 
         } catch (const InvalidOperationException& e) {
             std::cout << "Недопустимая операция: "
                       << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА операции с залом: ") + e.what());
+            Logger::exception(
+                "Зал №" + std::to_string(hall.getNumber())
+                + ": недопустимая операция", e);
 
         } catch (const NotFoundException& e) {
             std::cout << "Элемент не найден: "
                       << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА поиска спектакля в репертуаре: ")
-                + e.what());
+            Logger::exception(
+                "Зал №" + std::to_string(hall.getNumber())
+                + ": спектакль не найден в репертуаре", e);
 
         } catch (const OutOfRangeException& e) {
             std::cout << "Выход за границы коллекции: "
                       << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА индекса в меню зала: ") + e.what());
+            Logger::exception(
+                "Зал №" + std::to_string(hall.getNumber())
+                + ": индекс вне диапазона", e);
         }
     }
 }

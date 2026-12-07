@@ -1,4 +1,3 @@
-
 #ifndef THEATER_INPUT_VALIDATION_H
 #define THEATER_INPUT_VALIDATION_H
 
@@ -57,7 +56,7 @@ inline std::string trimText(std::string value) {
 
     const auto last = value.find_last_not_of(" \t\r\n");
 
-    return value.substr(0, last - first + 1);
+    return value.substr(first, last - first + 1);
 }
 
 #endif

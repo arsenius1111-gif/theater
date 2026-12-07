@@ -1,8 +1,8 @@
-
 #ifndef THEATER_STORAGE_H
 #define THEATER_STORAGE_H
 
 #include "Collection.h"
+#include "DataPaths.h"
 #include "Hall.h"
 #include "Performance.h"
 
@@ -11,28 +11,29 @@
 
 class Storage {
 public:
+    using Catalog = Collection<std::shared_ptr<Performance>>;
+
+    static bool ensureDataFiles();
+
     static bool save(
         const Collection<Hall>& halls,
-        const Collection<std::shared_ptr<Performance>>& catalog,
-        const std::string& path = "data/state.txt"
+        const Catalog& catalog,
+        const std::string& path = DataPaths::state
     );
 
     static bool load(
         Collection<Hall>& halls,
-        Collection<std::shared_ptr<Performance>>& catalog,
-        const std::string& path = "data/state.txt"
+        Catalog& catalog,
+        const std::string& path = DataPaths::state
     );
 
     static bool createReport(
         const Collection<Hall>& halls,
-        const Collection<std::shared_ptr<Performance>>& catalog,
-        const std::string& path = "data/report.txt"
+        const Catalog& catalog,
+        const std::string& path = DataPaths::report
     );
 
-    static void log(
-        const std::string& message,
-        const std::string& path = "data/journal.log"
-    );
+    static bool quarantine(const std::string& path = DataPaths::state);
 };
 
 #endif

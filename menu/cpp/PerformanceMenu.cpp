@@ -1,16 +1,15 @@
-
 #include "PerformanceMenu.h"
 #include "Ballet.h"
 #include "Musical.h"
 #include "Opera.h"
-#include "../../include/Storage.h"
+#include "../../include/InputReader.h"
 #include "../../include/InputValidation.h"
+#include "../../include/Logger.h"
 
 #include "../../Exceptions/InvalidDataException.h"
 #include "../../Exceptions/OutOfRangeException.h"
 
 #include <algorithm>
-#include <charconv>
 #include <iostream>
 #include <memory>
 #include <ranges>
@@ -20,38 +19,7 @@
 namespace {
 
 bool readChoice(int& choice) {
-    std::string line;
-
-    if (!std::getline(std::cin >> std::ws, line)) {
-        Storage::log(
-            "ОШИБКА ввода: не удалось прочитать число в меню спектаклей.");
-        return false;
-    }
-
-    line = trimText(line);
-
-    int parsed = 0;
-    const char* begin = line.data();
-    const char* end = begin + line.size();
-
-    const auto result = std::from_chars(begin, end, parsed);
-
-    if (line.empty() ||
-        result.ec != std::errc{} ||
-        result.ptr != end) {
-
-        std::cout << "Ошибка ввода. Введите только целое число "
-                     "без дополнительных символов.\n";
-
-        Storage::log(
-            "ОШИБКА ввода: некорректное числовое значение "
-            "в меню спектаклей: " + line);
-
-        return false;
-    }
-
-    choice = parsed;
-    return true;
+    return InputReader::readInteger(choice, "меню спектаклей");
 }
 
 std::shared_ptr<Performance> createPerformance() {
@@ -230,10 +198,13 @@ void managePerformance(Performance& performance) {
                         "или содержать недопустимые символы.");
                 }
 
+                const std::string oldTitle = performance.getTitle();
+
                 performance.setTitle(title);
 
-                Storage::log(
-                    "Изменено название спектакля: " + title + ".");
+                Logger::info(
+                    "Изменено название спектакля: «" + oldTitle
+                    + "» -> «" + title + "».");
 
                 std::cout << "Название успешно изменено.\n";
                 break;
@@ -245,14 +216,16 @@ void managePerformance(Performance& performance) {
 
             default:
                 std::cout << "Такого пункта меню нет.\n";
+                Logger::warning(
+                    "Выбран несуществующий пункт управления спектаклем: "
+                    + std::to_string(action) + ".");
             }
         }
         catch (const InvalidDataException& e) {
             std::cout << "Ошибка данных: " << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА данных при управлении спектаклем: ")
-                + e.what());
+            Logger::exception(
+                "Управление спектаклем «" + performance.getTitle() + "»", e);
         }
     }
 }
@@ -297,6 +270,10 @@ void findPerformance(
         );
     }
 
+    Logger::info(
+        "Поиск спектакля по названию «" + title + "»: "
+        + (found ? "найден." : "не найден."));
+
     if (!found) {
         std::cout << "Спектакль не найден.\n";
     }
@@ -337,6 +314,10 @@ void findPerformanceByDirector(
         startIndex = *result + 1;
     }
 
+    Logger::info(
+        "Поиск спектаклей режиссёра «" + director + "»: "
+        + (found ? "найдены." : "не найдены."));
+
     if (!found) {
         std::cout << "Спектакли данного режиссёра не найдены.\n";
     }
@@ -364,6 +345,8 @@ void removePerformance(
     if (index < 1 ||
         index > static_cast<int>(catalog.size())) {
         std::cout << "Неверный номер элемента.\n";
+        Logger::warning(
+            "Удаление спектакля: неверный номер " + std::to_string(index) + ".");
         return;
     }
 
@@ -401,9 +384,11 @@ void removePerformance(
     if (catalog.removeAt(
             static_cast<std::size_t>(index - 1))) {
 
-        Storage::log(
-            "Удалён спектакль из каталога: " + removedTitle +
-            "; связанные записи удалены из репертуаров залов.");
+        Logger::info(
+            "Удалён спектакль из каталога: " + removedTitle
+            + "; связанные записи удалены из репертуаров залов "
+            + "(осталось спектаклей: " + std::to_string(catalog.size())
+            + ").");
 
         std::cout << "Элемент успешно удалён.\n";
     }
@@ -438,6 +423,8 @@ void getPerformance(
         performance->displayInfo();
     } else {
         std::cout << "Элемент не содержит спектакль.\n";
+        Logger::error("Элемент каталога не содержит спектакль: индекс "
+            + std::to_string(index) + ".");
     }
 }
 
@@ -500,6 +487,7 @@ void PerformanceMenu::create(
 
         if (!performance) {
             std::cout << "Спектакль не добавлен.\n";
+            Logger::warning("Добавление спектакля отменено из-за ввода.");
             return;
         }
 
@@ -507,8 +495,13 @@ void PerformanceMenu::create(
 
         catalog.add(std::move(performance));
 
-        Storage::log(
-            "Добавлен спектакль в каталог: " + createdTitle + ".");
+        Logger::info(
+            "Добавлен спектакль в каталог: " + createdTitle
+            + " (тип: " + catalog[catalog.size() - 1]->getType()
+            + ", длительность: "
+            + std::to_string(catalog[catalog.size() - 1]->getDuration())
+            + " мин., всего спектаклей: "
+            + std::to_string(catalog.size()) + ").");
 
         std::cout << "Спектакль добавлен в каталог.\n";
 
@@ -516,8 +509,7 @@ void PerformanceMenu::create(
         std::cout << "Ошибка создания спектакля: "
                   << e.what() << '\n';
 
-        Storage::log(
-            std::string("ОШИБКА создания спектакля: ") + e.what());
+        Logger::exception("Создание спектакля", e);
     }
 }
 
@@ -526,6 +518,7 @@ void PerformanceMenu::compare(
 ) {
     if (catalog.size() < 2) {
         std::cout << "Для сравнения нужны минимум два спектакля.\n";
+        Logger::warning("Сравнение невозможно: в каталоге меньше двух спектаклей.");
         return;
     }
 
@@ -550,6 +543,9 @@ void PerformanceMenu::compare(
         i2 < 1 || i2 > static_cast<int>(catalog.size())) {
 
         std::cout << "Указан неверный номер спектакля.\n";
+        Logger::warning(
+            "Сравнение спектаклей: неверные номера "
+            + std::to_string(i1) + " и " + std::to_string(i2) + ".");
         return;
     }
 
@@ -561,8 +557,13 @@ void PerformanceMenu::compare(
 
     if (!first || !second) {
         std::cout << "Не удалось сравнить спектакли.\n";
+        Logger::error("Сравнение спектаклей: элемент каталога пуст.");
         return;
     }
+
+    Logger::info(
+        "Сравнение спектаклей: «" + first->getTitle()
+        + "» и «" + second->getTitle() + "».");
 
     std::cout << "\nРезультат сравнения:\n";
 
@@ -619,6 +620,9 @@ void PerformanceMenu::showInheritanceDemo() {
 
         if (choice < 1 || choice > 3) {
             std::cout << "Такого пункта меню нет.\n";
+            Logger::warning(
+                "Выбран несуществующий пункт демонстрации: "
+                + std::to_string(choice) + ".");
             continue;
         }
 
@@ -697,21 +701,20 @@ void PerformanceMenu::manageCollection(
 
             default:
                 std::cout << "Такого пункта меню нет.\n";
+                Logger::warning(
+                    "Выбран несуществующий пункт коллекции: "
+                    + std::to_string(choice) + ".");
             }
         }
         catch (const OutOfRangeException& e) {
             std::cout << "Ошибка индекса: " << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА индекса в коллекции спектаклей: ")
-                + e.what());
+            Logger::exception("Коллекция спектаклей: индекс", e);
         }
         catch (const InvalidDataException& e) {
             std::cout << "Ошибка данных: " << e.what() << '\n';
 
-            Storage::log(
-                std::string("ОШИБКА данных в коллекции спектаклей: ")
-                + e.what());
+            Logger::exception("Коллекция спектаклей: данные", e);
         }
     }
 }
