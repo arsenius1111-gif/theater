@@ -6,34 +6,36 @@
 #include "Hall.h"
 #include "Performance.h"
 
+#include <filesystem>
 #include <memory>
-#include <string>
 
 class Storage {
 public:
-    using Catalog = Collection<std::shared_ptr<Performance>>;
+using Catalog = Collection<std::shared_ptr<Performance>>;
 
-    static bool ensureDataFiles();
+static bool ensureDataFiles();
 
-    static bool save(
-        const Collection<Hall>& halls,
-        const Catalog& catalog,
-        const std::string& path = DataPaths::state
-    );
+static bool save(
+    const Collection<Hall>& halls,
+    const Catalog& catalog,
+    const std::filesystem::path& path = DataPaths::state
+);
 
-    static bool load(
-        Collection<Hall>& halls,
-        Catalog& catalog,
-        const std::string& path = DataPaths::state
-    );
+static bool load(
+    Collection<Hall>& halls,
+    Catalog& catalog,
+    const std::filesystem::path& path = DataPaths::state
+);
 
-    static bool createReport(
-        const Collection<Hall>& halls,
-        const Catalog& catalog,
-        const std::string& path = DataPaths::report
-    );
+static bool createReport(
+    const Collection<Hall>& halls,
+    const Catalog& catalog,
+    const std::filesystem::path& path = DataPaths::report
+);
 
-    static bool quarantine(const std::string& path = DataPaths::state);
+static bool quarantine(
+    const std::filesystem::path& path = DataPaths::state
+);
 };
 
 #endif

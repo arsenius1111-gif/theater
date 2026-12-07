@@ -4,7 +4,7 @@
 #include "../include/PerformanceTraits.h"
 
 #include <algorithm>
-#include <iomanip>
+#include <format>
 #include <map>
 #include <ostream>
 #include <sstream>
@@ -20,236 +20,296 @@ using Catalog = Collection<PerformancePtr>;
 const std::string heavyLine(60, '=');
 const std::string thinLine(60, '-');
 
-void writeSectionTitle(std::ostream& out, int number, const std::string& title) {
-    out << '\n' << heavyLine << '\n'
-        << number << ". " << title << '\n'
-        << heavyLine << '\n';
+void writeSectionTitle(
+std::ostream& out,
+int number,
+const std::string& title
+) {
+out << std::format(
+"\n{}\n{}. {}\n{}\n",
+heavyLine,
+number,
+title,
+heavyLine
+);
 }
 
 double percent(int part, int whole) {
-    return whole > 0 ? static_cast<double>(part) / whole * 100.0 : 0.0;
+return whole > 0
+? static_cast<double>(part) / whole * 100.0
+: 0.0;
 }
 
-std::vector<const Hall*> hallsSortedByNumber(const Collection<Hall>& halls) {
-    std::vector<const Hall*> sorted;
+std::vector<const Hall*> hallsSortedByNumber(
+const Collection<Hall>& halls
+) {
+std::vector<const Hall*> sorted;
 
-    for (const Hall& hall : halls) {
-        sorted.push_back(&hall);
+for (const Hall& hall : halls) {
+    sorted.push_back(&hall);
+}
+
+std::ranges::sort(
+    sorted,
+    [](const Hall* a, const Hall* b) {
+        return a->getNumber() < b->getNumber();
     }
+);
 
-    std::sort(sorted.begin(), sorted.end(),
-        [](const Hall* a, const Hall* b) {
-            return a->getNumber() < b->getNumber();
-        });
-
-    return sorted;
+return sorted;
 }
 
 int totalRepertoireMinutes(const Hall& hall) {
-    int total = 0;
+int total = 0;
 
-    for (const auto& performance : hall.getPerformances()) {
-        if (performance) {
-            total += performance->getDuration();
-        }
+for (const auto& performance : hall.getPerformances()) {
+    if (performance) {
+        total += performance->getDuration();
     }
+}
 
-    return total;
+return total;
 }
 
 void writeSummary(
-    std::ostream& out,
-    const Collection<Hall>& halls,
-    const Catalog& catalog
+std::ostream& out,
+const Collection<Hall>& halls,
+const Catalog& catalog
 ) {
-    int capacity = 0;
-    int sold = 0;
+int capacity = 0;
+int sold = 0;
 
-    for (const Hall& hall : halls) {
-        capacity += hall.getCapacity();
-        sold += hall.getTicketsSold();
+for (const Hall& hall : halls) {
+    capacity += hall.getCapacity();
+    sold += hall.getTicketsSold();
+}
+
+std::map<std::string, int, std::less<>> byType;
+int catalogMinutes = 0;
+
+for (const auto& performance : catalog) {
+    if (performance) {
+        ++byType[performance->getType()];
+        catalogMinutes += performance->getDuration();
     }
+}
 
-    std::map<std::string, int> byType;
-    int catalogMinutes = 0;
+writeSectionTitle(out, 1, "ОБЩАЯ СВОДКА");
 
-    for (const auto& performance : catalog) {
-        if (performance) {
-            ++byType[performance->getType()];
-            catalogMinutes += performance->getDuration();
-        }
-    }
+out << std::format(
+    "Количество залов: {}\n"
+    "Общая вместимость: {}\n"
+    "Продано билетов: {}\n"
+    "Свободных мест: {}\n"
+    "Заполняемость: {:.1f}%\n"
+    "Количество спектаклей в каталоге: {}\n"
+    "Суммарная длительность каталога: {} мин.\n",
+    halls.size(),
+    capacity,
+    sold,
+    capacity - sold,
+    percent(sold, capacity),
+    catalog.size(),
+    catalogMinutes
+);
 
-    writeSectionTitle(out, 1, "ОБЩАЯ СВОДКА");
-
-    out << "Количество залов: " << halls.size() << '\n'
-        << "Общая вместимость: " << capacity << '\n'
-        << "Продано билетов: " << sold << '\n'
-        << "Свободных мест: " << capacity - sold << '\n'
-        << "Заполняемость: " << std::fixed << std::setprecision(1)
-        << percent(sold, capacity) << "%\n"
-        << "Количество спектаклей в каталоге: " << catalog.size() << '\n'
-        << "Суммарная длительность каталога: "
-        << catalogMinutes << " мин.\n";
-
-    for (const auto& [type, count] : byType) {
-        out << "  " << type << ": " << count << '\n';
-    }
+for (const auto& [type, count] : byType) {
+    out << std::format("  {}: {}\n", type, count);
+}
 }
 
 void writePerformanceBlock(
-    std::ostream& out,
-    std::size_t id,
-    const Performance& performance
+std::ostream& out,
+std::size_t id,
+const Performance& performance
 ) {
-    out << '\n' << "[ID " << id << "] " << performance.getTitle() << '\n'
-        << "  Тип: " << performance.getType() << '\n'
-        << "  Режиссёр: " << performance.getDirector() << '\n'
-        << "  Жанр: " << performance.getGenre() << '\n'
-        << "  Длительность: " << performance.getDuration() << " мин.\n"
-        << "  Возрастное ограничение: "
-        << performance.getAgeRestriction() << "+\n"
-        << "  " << PerformanceTraits::specialDescription(performance)
-        << '\n';
+out << std::format(
+"\n[ID {}] {}\n"
+"  Тип: {}\n"
+"  Режиссёр: {}\n"
+"  Жанр: {}\n"
+"  Длительность: {} мин.\n"
+"  Возрастное ограничение: {}+\n"
+"  {}\n",
+id,
+performance.getTitle(),
+performance.getType(),
+performance.getDirector(),
+performance.getGenre(),
+performance.getDuration(),
+performance.getAgeRestriction(),
+PerformanceTraits::specialDescription(performance)
+);
 }
 
 void writeCatalogSection(std::ostream& out, const Catalog& catalog) {
-    writeSectionTitle(out, 2, "КАТАЛОГ СПЕКТАКЛЕЙ");
+writeSectionTitle(out, 2, "КАТАЛОГ СПЕКТАКЛЕЙ");
 
-    if (catalog.empty()) {
-        out << "Каталог пуст.\n";
-        return;
-    }
+if (catalog.empty()) {
+    out << "Каталог пуст.\n";
+    return;
+}
 
-    for (std::size_t i = 0; i < catalog.size(); ++i) {
-        if (catalog[i]) {
-            writePerformanceBlock(out, i, *catalog[i]);
-        }
+for (std::size_t i = 0; i < catalog.size(); ++i) {
+    if (catalog[i]) {
+        writePerformanceBlock(out, i, *catalog[i]);
     }
+}
 }
 
 void writeHallBlock(std::ostream& out, const Hall& hall) {
-    out << '\n' << "Зал №" << hall.getNumber() << '\n'
-        << "  Вместимость: " << hall.getCapacity() << '\n'
-        << "  Продано билетов: " << hall.getTicketsSold() << '\n'
-        << "  Свободных мест: "
-        << hall.getCapacity() - hall.getTicketsSold() << '\n'
-        << "  Заполняемость: " << std::fixed << std::setprecision(1)
-        << percent(hall.getTicketsSold(), hall.getCapacity()) << "%\n"
-        << "  Длительность репертуара: "
-        << totalRepertoireMinutes(hall) << " мин.\n"
-        << "  Репертуар (" << hall.getPerformances().size() << "):\n";
+out << std::format(
+"\nЗал №{}\n"
+"  Вместимость: {}\n"
+"  Продано билетов: {}\n"
+"  Свободных мест: {}\n"
+"  Заполняемость: {:.1f}%\n"
+"  Длительность репертуара: {} мин.\n"
+"  Репертуар ({}):\n",
+hall.getNumber(),
+hall.getCapacity(),
+hall.getTicketsSold(),
+hall.getCapacity() - hall.getTicketsSold(),
+percent(hall.getTicketsSold(), hall.getCapacity()),
+totalRepertoireMinutes(hall),
+hall.getPerformances().size()
+);
 
-    if (hall.getPerformances().empty()) {
-        out << "    — пуст —\n";
-        return;
-    }
-
-    int position = 1;
-
-    for (const auto& performance : hall.getPerformances()) {
-        if (performance) {
-            out << "    " << position++ << ") " << performance->getTitle()
-                << " (" << performance->getType() << ", "
-                << performance->getDuration() << " мин.)\n";
-        }
-    }
+if (hall.getPerformances().empty()) {
+    out << "    — пуст —\n";
+    return;
 }
 
-void writeHallsSection(std::ostream& out, const Collection<Hall>& halls) {
-    writeSectionTitle(out, 3, "ЗАЛЫ");
+int position = 1;
 
-    if (halls.empty()) {
-        out << "Залов нет.\n";
-        return;
+for (const auto& performance : hall.getPerformances()) {
+    if (performance) {
+        out << std::format(
+            "    {}) {} ({}, {} мин.)\n",
+            position++,
+            performance->getTitle(),
+            performance->getType(),
+            performance->getDuration()
+        );
     }
+}
+}
 
-    for (const Hall* hall : hallsSortedByNumber(halls)) {
-        writeHallBlock(out, *hall);
-    }
+void writeHallsSection(
+std::ostream& out,
+const Collection<Hall>& halls
+) {
+writeSectionTitle(out, 3, "ЗАЛЫ");
+
+if (halls.empty()) {out << "Залов нет.\n";
+    return;
+}
+
+for (const Hall* hall : hallsSortedByNumber(halls)) {
+    writeHallBlock(out, *hall);
+}
 }
 
 std::vector<int> hallNumbersShowing(
-    const Collection<Hall>& halls,
-    const Performance* performance
+const Collection<Hall>& halls,
+const Performance* performance
 ) {
-    std::vector<int> numbers;
+std::vector<int> numbers;
 
-    for (const Hall* hall : hallsSortedByNumber(halls)) {
-        for (const auto& linked : hall->getPerformances()) {
-            if (linked.get() == performance) {
-                numbers.push_back(hall->getNumber());
-                break;
-            }
+for (const Hall* hall : hallsSortedByNumber(halls)) {
+    for (const auto& linked : hall->getPerformances()) {
+        if (linked.get() == performance) {
+            numbers.push_back(hall->getNumber());
+            break;
         }
     }
+}
 
-    return numbers;
+return numbers;
 }
 
 void writeDistributionSection(
-    std::ostream& out,
-    const Collection<Hall>& halls,
-    const Catalog& catalog
+std::ostream& out,
+const Collection<Hall>& halls,
+const Catalog& catalog
 ) {
-    writeSectionTitle(out, 4, "РАСПРЕДЕЛЕНИЕ СПЕКТАКЛЕЙ ПО ЗАЛАМ");
+writeSectionTitle(out, 4, "РАСПРЕДЕЛЕНИЕ СПЕКТАКЛЕЙ ПО ЗАЛАМ");
 
-    if (catalog.empty()) {
-        out << "Каталог пуст.\n";
-        return;
+if (catalog.empty()) {
+    out << "Каталог пуст.\n";
+    return;
+}
+
+int unassigned = 0;
+
+for (std::size_t i = 0; i < catalog.size(); ++i) {
+    if (!catalog[i]) {
+        continue;
     }
 
-    int unassigned = 0;
+    const auto numbers = hallNumbersShowing(halls, catalog[i].get());
 
-    for (std::size_t i = 0; i < catalog.size(); ++i) {
-        if (!catalog[i]) {
-            continue;
-        }
+    out << std::format(
+        "[ID {}] {} -> ",
+        i,
+        catalog[i]->getTitle()
+    );
 
-        const auto numbers = hallNumbersShowing(halls, catalog[i].get());
-
-        out << "[ID " << i << "] " << catalog[i]->getTitle() << " -> ";
-
-        if (numbers.empty()) {
-            out << "не назначен ни в один зал\n";
-            ++unassigned;
-            continue;
-        }
-
-        out << "залы: ";
-
-        for (std::size_t j = 0; j < numbers.size(); ++j) {
-            out << (j == 0 ? "" : ", ") << "№" << numbers[j];
-        }
-
-        out << '\n';
+    if (numbers.empty()) {
+        out << "не назначен ни в один зал\n";
+        ++unassigned;
+        continue;
     }
 
-    out << thinLine << '\n'
-        << "Спектаклей без зала: " << unassigned << '\n';
+    out << "залы: ";
+
+    for (std::size_t j = 0; j < numbers.size(); ++j) {
+        out << std::format(
+            "{}№{}",
+            j == 0 ? "" : ", ",
+            numbers[j]
+        );
+    }
+
+    out << '\n';
+}
+
+out << std::format(
+    "{}\nСпектаклей без зала: {}\n",
+    thinLine,
+    unassigned
+);
 }
 
 }
 
 std::string build(
-    const Collection<Hall>& halls,
-    const Catalog& catalog
+const Collection<Hall>& halls,
+const Catalog& catalog
 ) {
-    std::ostringstream out;
+std::ostringstream out;
 
-    out << heavyLine << '\n'
-        << "ОТЧЁТ ИНФОРМАЦИОННОЙ СИСТЕМЫ ТЕАТРА\n"
-        << "Дата формирования: " << Logger::timestamp() << '\n'
-        << heavyLine << '\n';
+out << std::format(
+    "{}\n"
+    "ОТЧЁТ ИНФОРМАЦИОННОЙ СИСТЕМЫ ТЕАТРА\n"
+    "Дата формирования: {}\n"
+    "{}\n",
+    heavyLine,
+    Logger::timestamp(),
+    heavyLine
+);
 
-    writeSummary(out, halls, catalog);
-    writeCatalogSection(out, catalog);
-    writeHallsSection(out, halls);
-    writeDistributionSection(out, halls, catalog);
+writeSummary(out, halls, catalog);
+writeCatalogSection(out, catalog);
+writeHallsSection(out, halls);
+writeDistributionSection(out, halls, catalog);
 
-    out << '\n' << heavyLine << '\n' << "КОНЕЦ ОТЧЁТА\n";
+out << std::format(
+    "\n{}\nКОНЕЦ ОТЧЁТА\n",
+    heavyLine
+);
 
-    return out.str();
+return out.str();
 }
 
 }
