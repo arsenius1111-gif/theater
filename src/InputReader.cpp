@@ -30,7 +30,7 @@ if (!std::getline(std::cin >> std::ws, line)) {
 return trimText(line);
 }
 
-bool parseInteger(const std::string& text, int& value) {
+bool parseInteger(std::string_view text, int& value) {
 if (text.empty()) {
 return false;
 }

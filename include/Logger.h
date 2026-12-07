@@ -20,12 +20,14 @@ public:
 static void info(const std::string& message);
 static void warning(const std::string& message);
 static void error(const std::string& message);
+
 static void exception(
-std::string_view context,
-const std::exception& error
+    std::string_view context,
+    const std::exception& error
 );
 
 static void write(LogLevel level, const std::string& message);
+
 static bool readLastLines(
     std::vector<std::string>& lines,
     std::size_t maxLines
@@ -33,7 +35,7 @@ static bool readLastLines(
 
 static std::string timestamp();
 static const std::string& path();
-static void setPath(const std::string& newPath);
+static void setPath(std::string_view newPath);
 };
 
 #endif

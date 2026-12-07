@@ -15,14 +15,12 @@ if (value.empty() || value.size() > maxLength) {
 return false;
 }
 
-const bool hasControlCharacter = std::ranges::any_of(
-    value,
-    [](unsigned char ch) {
-        return ch < 32 || ch == 127;
-    }
-);
-
-if (hasControlCharacter) {
+if (const bool hasControlCharacter = std::ranges::any_of(
+        value,
+        [](unsigned char ch) {
+            return ch < 32 || ch == 127;
+        }
+    ); hasControlCharacter) {
     return false;
 }
 
@@ -52,7 +50,7 @@ return std::ranges::all_of(
 );
 }
 
-inline std::string trimText(std::string value) {
+inline std::string trimText(const std::string& value) {
 const auto first = value.find_first_not_of(" \t\r\n");
 
 if (first == std::string::npos) {
