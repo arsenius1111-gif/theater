@@ -1,4 +1,4 @@
-#include "menu/header/MainMenu.h"
+#include "MainMenu.h"
 
 int main() {
     MainMenu menu;
