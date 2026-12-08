@@ -125,18 +125,20 @@ bool replaceFile(
     fs::remove(backup, error);
     error.clear();
 
-    if (fs::exists(path, error)) {
-        if (error) {
-            Logger::error(
-                std::format(
-                    "Не удалось проверить файл {}: {}",
-                    path.string(),
-                    error.message()
-                )
-            );
-            return false;
-        }
+    const bool targetExists = fs::exists(path, error);
 
+    if (error) {
+        Logger::error(
+            std::format(
+                "Не удалось проверить файл {}: {}",
+                path.string(),
+                error.message()
+            )
+        );
+        return false;
+    }
+
+    if (targetExists) {
         fs::rename(path, backup, error);
 
         if (error) {
@@ -165,13 +167,22 @@ bool replaceFile(
         if (std::error_code restoreError;
             fs::exists(backup, restoreError) && !restoreError) {
             fs::rename(backup, path, restoreError);
+
+            if (restoreError) {
+                Logger::error(
+                    std::format(
+                        "Не удалось восстановить резервную копию {}: {}",
+                        backup.string(),
+                        restoreError.message()
+                    )
+                );
+            }
         }
 
         return false;
     }
 
     fs::remove(backup, error);
-
     return true;
 }
 
@@ -211,10 +222,7 @@ bool Storage::ensureDataFiles() {
 
     for (const fs::path& path : files) {
         std::error_code error;
-
-        if (fs::exists(path, error)) {
-            continue;
-        }
+        const bool fileExists = fs::exists(path, error);
 
         if (error) {
             Logger::error(
@@ -225,6 +233,10 @@ bool Storage::ensureDataFiles() {
                 )
             );
             return false;
+        }
+
+        if (fileExists) {
+            continue;
         }
 
         std::ofstream created(path, std::ios::app);
@@ -315,16 +327,7 @@ bool Storage::load(
 ) {
     try {
         std::error_code error;
-
-        if (!fs::exists(path, error)) {
-            Logger::error(
-                std::format(
-                    "Файл состояния не найден: {}",
-                    path.string()
-                )
-            );
-            return false;
-        }
+        const bool fileExists = fs::exists(path, error);
 
         if (error) {
             Logger::error(
@@ -337,7 +340,42 @@ bool Storage::load(
             return false;
         }
 
-        std::ifstream input(path);
+        if (!fileExists) {
+            Logger::error(
+                std::format(
+                    "Файл состояния не найден: {}",
+                    path.string()
+                )
+            );
+            return false;
+        }
+
+        const bool regularFile = fs::is_regular_file(path, error);
+
+        if (error) {
+            Logger::error(
+                std::format(
+                    "Не удалось определить тип файла состояния {}: {}",
+                    path.string(),
+                    error.message()
+                )
+            );
+            return false;
+        }
+
+        if (!regularFile) {
+            Logger::error(
+                std::format(
+                    "Путь состояния не является обычным файлом: {}",
+                    path.string()
+                )
+            );
+            return false;
+        }
+
+        // Бинарный режим нужен, чтобы проверять исходные байты UTF-8
+        // и самостоятельно обрабатывать окончания строк LF/CRLF.
+        std::ifstream input(path, std::ios::in | std::ios::binary);
 
         if (!input.is_open()) {
             Logger::error(
@@ -351,6 +389,13 @@ bool Storage::load(
 
         LoadedState loaded = parseState(input);
 
+        if (input.bad()) {
+            throw InvalidDataException(
+                "Во время чтения файла состояния произошла ошибка ввода-вывода."
+            );
+        }
+
+        // Текущие коллекции заменяются только после полной проверки файла.
         halls = std::move(loaded.halls);
         catalog = std::move(loaded.catalog);
 
