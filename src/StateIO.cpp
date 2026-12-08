@@ -1,4 +1,3 @@
-
 #include "../include/StateIO.h"
 
 #include "../include/Ballet.h"
@@ -166,8 +165,9 @@ bool isFileCombiningMark(unsigned int codePoint) noexcept {
 }
 
 bool isFilePunctuation(unsigned int codePoint) noexcept {
-    constexpr std::string_view asciiPunctuation =
-        "!\\\"#$%&'()*+,-./:;=?@[\\\\]^_`{|}~";
+    // Разрешаем только обычную пунктуацию, используемую в названиях.
+    // Технические символы вроде @, #, $, `, \, {, }, | и ~ запрещены.
+    constexpr std::string_view asciiPunctuation = R"(!&'()+,-./:;?[]_"%)";
     if (codePoint <= 0x7FU) {
         return asciiPunctuation.find(static_cast<char>(codePoint)) !=
             std::string_view::npos;
@@ -191,6 +191,8 @@ bool isValidStateText(
     std::size_t index = 0;
     bool hasLetterOrDigit = false;
     bool previousWasLetter = false;
+    bool tokenHasLetters = false;
+    bool tokenHasDigits = false;
 
     while (index < value.size()) {
         unsigned int codePoint = 0;
@@ -198,16 +200,40 @@ bool isValidStateText(
             return false;
         }
 
-        if (isFileLetter(codePoint) || isFileDigit(codePoint)) {
+        if (isFileLetter(codePoint)) {
+            // В одном слове нельзя смешивать буквы и цифры: «Мас212тер»
+            // считается повреждённым/подменённым текстом.
+            if (tokenHasDigits) {
+                return false;
+            }
             hasLetterOrDigit = true;
-            previousWasLetter = isFileLetter(codePoint);
-        } else if (codePoint == 0x20U || isFilePunctuation(codePoint)) {
-            previousWasLetter = false;
-        } else if (isFileCombiningMark(codePoint) && previousWasLetter) {
-            // Combining diacritics are accepted only after a letter.
-        } else {
-            return false;
+            tokenHasLetters = true;
+            previousWasLetter = true;
+            continue;
         }
+
+        if (isFileDigit(codePoint)) {
+            if (tokenHasLetters) {
+                return false;
+            }
+            hasLetterOrDigit = true;
+            tokenHasDigits = true;
+            previousWasLetter = false;
+            continue;
+        }
+
+        if (codePoint == 0x20U || isFilePunctuation(codePoint)) {
+            tokenHasLetters = false;
+            tokenHasDigits = false;
+            previousWasLetter = false;
+            continue;
+        }
+
+        if (isFileCombiningMark(codePoint) && previousWasLetter) {
+            continue;
+        }
+
+        return false;
     }
 
     return hasLetterOrDigit;
@@ -523,14 +549,40 @@ void validatePerformanceRecord(
         );
     }
 
-    if (!isValidStateText(record.title, 150) ||
-        !isValidStatePersonName(record.director) ||
-        !isValidStateText(record.genre, 80) ||
-        record.duration <= 0 ||
-        record.ageRestriction < 0) {
+    if (!isValidStateText(record.title, 150)) {
         throw InvalidDataException(
             std::format(
-                "Некорректные характеристики спектакля с ID {}.",
+                "Название спектакля с ID {} содержит недопустимые символы "
+                "или смешивает буквы и цифры внутри одного слова.",
+                record.id
+            )
+        );
+    }
+
+    if (!isValidStatePersonName(record.director)) {
+        throw InvalidDataException(
+            std::format(
+                "Имя режиссёра в записи спектакля с ID {} содержит "
+                "недопустимые символы.",
+                record.id
+            )
+        );
+    }
+
+    if (!isValidStateText(record.genre, 80)) {
+        throw InvalidDataException(
+            std::format(
+                "Жанр спектакля с ID {} содержит недопустимые символы.",
+                record.id
+            )
+        );
+    }
+
+    if (record.duration <= 0 || record.ageRestriction < 0) {
+        throw InvalidDataException(
+            std::format(
+                "Некорректная длительность или возрастное ограничение "
+                "спектакля с ID {}.",
                 record.id
             )
         );
