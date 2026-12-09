@@ -395,7 +395,6 @@ bool Storage::load(
             );
         }
 
-        // Текущие коллекции заменяются только после полной проверки файла.
         halls = std::move(loaded.halls);
         catalog = std::move(loaded.catalog);
 

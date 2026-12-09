@@ -165,8 +165,6 @@ bool isFileCombiningMark(unsigned int codePoint) noexcept {
 }
 
 bool isFilePunctuation(unsigned int codePoint) noexcept {
-    // Разрешаем только обычную пунктуацию, используемую в названиях.
-    // Технические символы вроде @, #, $, `, \, {, }, | и ~ запрещены.
     constexpr std::string_view asciiPunctuation = R"(!&'()+,-./:;?[]_"%)";
     if (codePoint <= 0x7FU) {
         return asciiPunctuation.find(static_cast<char>(codePoint)) !=
@@ -201,8 +199,6 @@ bool isValidStateText(
         }
 
         if (isFileLetter(codePoint)) {
-            // В одном слове нельзя смешивать буквы и цифры: «Мас212тер»
-            // считается повреждённым/подменённым текстом.
             if (tokenHasDigits) {
                 return false;
             }
@@ -262,7 +258,7 @@ bool isValidStatePersonName(std::string_view value) noexcept {
                    codePoint == 0x2019U) {
             previousWasLetter = false;
         } else if (isFileCombiningMark(codePoint) && previousWasLetter) {
-            // Combining diacritics are accepted only after a letter.
+
         } else {
             return false;
         }
@@ -306,12 +302,10 @@ std::string readRequiredLine(
         );
     }
 
-    // Поддержка файлов, сохранённых в Windows-формате CRLF.
     if (!line.empty() && line.back() == '\r') {
         line.pop_back();
     }
 
-    // UTF-8 BOM допускается только перед первой строкой файла.
     constexpr std::string_view utf8Bom = "\xEF\xBB\xBF";
     if (allowUtf8Bom && line.starts_with(utf8Bom)) {
         line.erase(0, utf8Bom.size());
