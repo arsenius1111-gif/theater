@@ -7,6 +7,7 @@
 #include "../Exceptions/InvalidOperationException.h"
 #include "../include/DomainRules.h"
 
+#include <format>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -146,9 +147,11 @@ Hall& Hall::operator+=(std::shared_ptr<Performance> p) {
             totalDuration,
             p->getDuration())) {
         throw InvalidOperationException(
-            "Нельзя добавить спектакль: общая длительность "
-            "репертуара превысит " +
-            std::to_string(DomainRules::maxRepertoireMinutes) + " минут.");
+            std::format(
+                "Нельзя добавить спектакль: общая длительность репертуара превысит {} минут.",
+                DomainRules::maxRepertoireMinutes
+            )
+        );
     }
 
     performances.add(std::move(p));

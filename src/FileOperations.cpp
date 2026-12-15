@@ -5,8 +5,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iomanip>
-#include <sstream>
 #include <system_error>
 #include <utility>
 
@@ -17,6 +15,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::uintmax_t maxInputFileSize = 64ULL * 1024ULL * 1024ULL;
+constexpr std::size_t maxUniquePathAttempts = 1'000'000;
 
 std::string timeSuffix() {
     const auto now = std::chrono::system_clock::now();
@@ -27,22 +26,65 @@ std::string timeSuffix() {
     return std::format("{}", milliseconds);
 }
 
-fs::path uniqueSiblingPath(const fs::path& original, std::string_view suffix) {
+[[nodiscard]] bool uniqueSiblingPath(
+    const fs::path& original,
+    std::string_view suffix,
+    fs::path& candidate,
+    std::string& errorMessage
+) {
     const std::string base = original.string() + std::string(suffix) + "_" + timeSuffix();
-    fs::path candidate(base);
-    std::error_code error;
+    candidate = fs::path(base);
 
-    for (std::size_t index = 1; fs::exists(candidate, error) && !error; ++index) {
-        candidate = fs::path(std::format("{}.{}", base, index));
+    for (std::size_t index = 0; index < maxUniquePathAttempts; ++index) {
+        std::error_code error;
+        const bool candidateExists = fs::exists(candidate, error);
+
+        if (error) {
+            errorMessage = std::format(
+                "Не удалось проверить доступность имени файла {}: {}",
+                candidate.string(),
+                error.message()
+            );
+            return false;
+        }
+
+        if (!candidateExists) {
+            return true;
+        }
+
+        candidate = fs::path(std::format("{}.{}", base, index + 1));
     }
 
-    return candidate;
+    errorMessage = std::format(
+        "Не удалось подобрать свободное имя рядом с файлом {}.",
+        original.string()
+    );
+    return false;
 }
 
-void removeTemporaryFile(const fs::path& path) noexcept {
-    std::error_code ignored;
-    fs::remove(path, ignored);
-}
+class TemporaryFileGuard {
+public:
+    explicit TemporaryFileGuard(fs::path path)
+        : path_(std::move(path)) {}
+
+    TemporaryFileGuard(const TemporaryFileGuard&) = delete;
+    TemporaryFileGuard& operator=(const TemporaryFileGuard&) = delete;
+
+    ~TemporaryFileGuard() {
+        if (active_) {
+            std::error_code ignored;
+            fs::remove(path_, ignored);
+        }
+    }
+
+    void release() noexcept {
+        active_ = false;
+    }
+
+private:
+    fs::path path_;
+    bool active_ = true;
+};
 
 } // namespace
 
@@ -84,7 +126,8 @@ bool ensureFileExists(const fs::path& filePath, std::string& errorMessage) {
     }
 
     if (exists) {
-        if (!fs::is_regular_file(filePath, error) || error) {
+        if (const bool regularFile = fs::is_regular_file(filePath, error);
+            error || !regularFile) {
             errorMessage = std::format(
                 "Путь {} не является обычным файлом.",
                 filePath.string()
@@ -137,8 +180,8 @@ bool openInputFile(
         return false;
     }
 
-    const bool regularFile = fs::is_regular_file(filePath, error);
-    if (error || !regularFile) {
+    if (const bool regularFile = fs::is_regular_file(filePath, error);
+        error || !regularFile) {
         errorMessage = std::format(
             "Путь {} не является доступным обычным файлом.",
             filePath.string()
@@ -179,16 +222,24 @@ bool openInputFile(
     return true;
 }
 
-bool writeAtomically(
+namespace detail {
+
+bool writeAtomicallyImpl(
     const fs::path& filePath,
-    const StreamWriter& writer,
+    WriterCallback writer,
+    void* writerContext,
     std::string& errorMessage
 ) {
     if (!ensureParentDirectory(filePath, errorMessage)) {
         return false;
     }
 
-    const fs::path temporary = uniqueSiblingPath(filePath, ".tmp");
+    fs::path temporary;
+    if (!uniqueSiblingPath(filePath, ".tmp", temporary, errorMessage)) {
+        return false;
+    }
+
+    TemporaryFileGuard temporaryGuard(temporary);
     std::ofstream output(temporary, std::ios::out | std::ios::trunc | std::ios::binary);
 
     if (!output.is_open()) {
@@ -199,39 +250,29 @@ bool writeAtomically(
         return false;
     }
 
-    try {
-        writer(output);
-        output.flush();
+    writer(output, writerContext);
+    output.flush();
 
-        if (!output.good()) {
-            output.close();
-            removeTemporaryFile(temporary);
-            errorMessage = std::format(
-                "Ошибка записи временного файла для {}.",
-                filePath.string()
-            );
-            return false;
-        }
+    if (!output.good()) {
+        errorMessage = std::format(
+            "Ошибка записи временного файла для {}.",
+            filePath.string()
+        );
+        return false;
+    }
 
-        output.close();
-        if (output.fail()) {
-            removeTemporaryFile(temporary);
-            errorMessage = std::format(
-                "Не удалось завершить запись временного файла для {}.",
-                filePath.string()
-            );
-            return false;
-        }
-    } catch (...) {
-        output.close();
-        removeTemporaryFile(temporary);
-        throw;
+    output.close();
+    if (output.fail()) {
+        errorMessage = std::format(
+            "Не удалось завершить запись временного файла для {}.",
+            filePath.string()
+        );
+        return false;
     }
 
     std::error_code error;
     const bool targetExists = fs::exists(filePath, error);
     if (error) {
-        removeTemporaryFile(temporary);
         errorMessage = std::format(
             "Не удалось проверить целевой файл {}: {}",
             filePath.string(),
@@ -242,9 +283,8 @@ bool writeAtomically(
 
     fs::path backup;
     if (targetExists) {
-        const bool regularTarget = fs::is_regular_file(filePath, error);
-        if (error || !regularTarget) {
-            removeTemporaryFile(temporary);
+        if (const bool regularTarget = fs::is_regular_file(filePath, error);
+            error || !regularTarget) {
             errorMessage = std::format(
                 "Целевой путь {} не является обычным файлом.",
                 filePath.string()
@@ -252,10 +292,12 @@ bool writeAtomically(
             return false;
         }
 
-        backup = uniqueSiblingPath(filePath, ".backup");
+        if (!uniqueSiblingPath(filePath, ".backup", backup, errorMessage)) {
+            return false;
+        }
+
         fs::rename(filePath, backup, error);
         if (error) {
-            removeTemporaryFile(temporary);
             errorMessage = std::format(
                 "Не удалось подготовить замену файла {}: {}",
                 filePath.string(),
@@ -268,7 +310,6 @@ bool writeAtomically(
     fs::rename(temporary, filePath, error);
     if (error) {
         const std::string replaceError = error.message();
-        removeTemporaryFile(temporary);
 
         if (targetExists) {
             std::error_code restoreError;
@@ -292,6 +333,8 @@ bool writeAtomically(
         return false;
     }
 
+    temporaryGuard.release();
+
     if (targetExists) {
         std::error_code removeError;
         fs::remove(backup, removeError);
@@ -302,23 +345,23 @@ bool writeAtomically(
     return true;
 }
 
+} // namespace detail
+
 bool quarantine(
     const fs::path& filePath,
     fs::path& quarantinedPath,
     std::string& errorMessage
 ) {
     std::error_code error;
-    const bool exists = fs::exists(filePath, error);
-
-    if (error || !exists) {
+    if (const bool exists = fs::exists(filePath, error); error || !exists) {
         errorMessage = error
             ? std::format("Не удалось проверить повреждённый файл {}: {}", filePath.string(), error.message())
             : std::format("Повреждённый файл {} больше не существует.", filePath.string());
         return false;
     }
 
-    const bool regularFile = fs::is_regular_file(filePath, error);
-    if (error || !regularFile) {
+    if (const bool regularFile = fs::is_regular_file(filePath, error);
+        error || !regularFile) {
         errorMessage = std::format(
             "Повреждённый путь {} не является обычным файлом.",
             filePath.string()
@@ -326,9 +369,11 @@ bool quarantine(
         return false;
     }
 
-    quarantinedPath = uniqueSiblingPath(filePath, ".broken");
-    fs::rename(filePath, quarantinedPath, error);
+    if (!uniqueSiblingPath(filePath, ".broken", quarantinedPath, errorMessage)) {
+        return false;
+    }
 
+    fs::rename(filePath, quarantinedPath, error);
     if (error) {
         errorMessage = std::format(
             "Не удалось изолировать повреждённый файл {}: {}",

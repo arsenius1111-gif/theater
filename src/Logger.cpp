@@ -1,6 +1,7 @@
 #include "../include/Logger.h"
 
 #include "../Exceptions/CapacityExceededException.h"
+#include "../Exceptions/FileOperationException.h"
 #include "../Exceptions/DuplicateHallException.h"
 #include "../Exceptions/InputClosedException.h"
 #include "../Exceptions/InvalidDataException.h"
@@ -54,6 +55,10 @@ std::string exceptionTypeName(const std::exception& error) {
 
     if (dynamic_cast<const InvalidDataException*>(&error)) {
         return "InvalidDataException";
+    }
+
+    if (dynamic_cast<const FileOperationException*>(&error)) {
+        return "FileOperationException";
     }
 
     if (dynamic_cast<const DuplicateHallException*>(&error)) {

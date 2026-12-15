@@ -135,8 +135,8 @@ void printFileInfo(const std::string& title, const fs::path& path) {
         return;
     }
 
-    const bool regularFile = fs::is_regular_file(path, error);
-    if (error || !regularFile) {
+    if (const bool regularFile = fs::is_regular_file(path, error);
+        error || !regularFile) {
         std::cout << " (не обычный файл)\n";
         Logger::error(std::format("Путь {} не является обычным файлом.", path.string()));
         return;

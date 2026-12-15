@@ -29,20 +29,23 @@ namespace TextValidation {
         return false;
     }
 
-    const auto first = static_cast<unsigned char>(value[index]);
+    const std::byte firstByte = static_cast<std::byte>(
+        static_cast<unsigned char>(value[index])
+    );
+    const unsigned int first = std::to_integer<unsigned int>(firstByte);
     std::size_t sequenceLength = 0;
 
     if (first <= 0x7FU) {
         codePoint = first;
         sequenceLength = 1;
     } else if (first >= 0xC2U && first <= 0xDFU) {
-        codePoint = first & 0x1FU;
+        codePoint = std::to_integer<unsigned int>(firstByte & std::byte{0x1F});
         sequenceLength = 2;
     } else if (first >= 0xE0U && first <= 0xEFU) {
-        codePoint = first & 0x0FU;
+        codePoint = std::to_integer<unsigned int>(firstByte & std::byte{0x0F});
         sequenceLength = 3;
     } else if (first >= 0xF0U && first <= 0xF4U) {
-        codePoint = first & 0x07U;
+        codePoint = std::to_integer<unsigned int>(firstByte & std::byte{0x07});
         sequenceLength = 4;
     } else {
         return false;
@@ -52,9 +55,17 @@ namespace TextValidation {
         return false;
     }
 
+    constexpr std::byte continuationMask{0xC0};
+    constexpr std::byte continuationPrefix{0x80};
+    constexpr std::byte payloadMask{0x3F};
+
     for (std::size_t offset = 1; offset < sequenceLength; ++offset) {
-        const auto next = static_cast<unsigned char>(value[index + offset]);
-        if ((next & 0xC0U) != 0x80U) {
+        const std::byte nextByte = static_cast<std::byte>(
+            static_cast<unsigned char>(value[index + offset])
+        );
+        const unsigned int next = std::to_integer<unsigned int>(nextByte);
+
+        if ((nextByte & continuationMask) != continuationPrefix) {
             return false;
         }
 
@@ -66,7 +77,8 @@ namespace TextValidation {
             return false;
         }
 
-        codePoint = (codePoint << 6U) | (next & 0x3FU);
+        codePoint = (codePoint << 6U) |
+            std::to_integer<unsigned int>(nextByte & payloadMask);
     }
 
     index += sequenceLength;

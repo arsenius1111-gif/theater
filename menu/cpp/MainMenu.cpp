@@ -18,13 +18,14 @@
 #include "../../Exceptions/NotFoundException.h"
 #include "../../Exceptions/OutOfRangeException.h"
 #include "../../Exceptions/InvalidOperationException.h"
+#include "../../Exceptions/FileOperationException.h"
 
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <ios>
 #include <limits>
 #include <memory>
-#include <stdexcept>
 #include <system_error>
 
 MainMenu::MainMenu() {
@@ -39,18 +40,18 @@ MainMenu::MainMenu() {
     );
 
     if (!Storage::ensureDataFiles()) {
-        throw std::runtime_error("Не удалось подготовить папку и служебные файлы.");
+        throw FileOperationException("Не удалось подготовить папку и служебные файлы.");
     }
 
     const bool stateExists = std::filesystem::exists(DataPaths::state, error);
     if (error) {
-        throw std::runtime_error("Не удалось проверить файл сохранённого состояния.");
+        throw FileOperationException("Не удалось проверить файл сохранённого состояния.");
     }
 
     if (!stateExists) {
         initDatabase();
         if (!Storage::save(halls, catalog)) {
-            throw std::runtime_error("Не удалось создать начальное состояние театра.");
+            throw FileOperationException("Не удалось создать начальное состояние театра.");
         }
         Logger::info("Создана начальная база данных.");
         return;
@@ -63,10 +64,9 @@ MainMenu::MainMenu() {
     // Повреждённый файл Storage уже перенёс в отдельную .broken-копию.
     // Если исходный путь всё ещё существует, это ошибка доступа/ФС,
     // поэтому нельзя молча перезаписывать его начальными данными.
-    error.clear();
-    const bool sourceStillExists = std::filesystem::exists(DataPaths::state, error);
-    if (error || sourceStillExists) {
-        throw std::runtime_error(
+    if (const bool sourceStillExists = std::filesystem::exists(DataPaths::state, error);
+        error || sourceStillExists) {
+        throw FileOperationException(
             "Не удалось безопасно загрузить сохранённое состояние. "
             "Исходный файл не был заменён; проверьте журнал."
         );
@@ -75,7 +75,7 @@ MainMenu::MainMenu() {
     std::cout << "Повреждённое состояние изолировано. Создана начальная база данных.\n";
     initDatabase();
     if (!Storage::save(halls, catalog)) {
-        throw std::runtime_error("Не удалось сохранить начальную базу данных.");
+        throw FileOperationException("Не удалось сохранить начальную базу данных.");
     }
     Logger::warning("После изоляции повреждённого файла создана начальная база данных.");
 }
@@ -235,12 +235,18 @@ void MainMenu::run() {
         } catch (const InvalidOperationException& error) {
             std::cout << "Недопустимая операция: " << error.what() << '\n';
             Logger::exception("Главное меню", error);
-        } catch (const std::exception& error) {
-            std::cout << "Непредвиденная ошибка. Проверьте журнал.\n";
+        } catch (const FileOperationException& error) {
+            std::cout << "Ошибка файловой операции: " << error.what() << '\n';
             Logger::exception("Главное меню", error);
-        } catch (...) {
-            std::cout << "Неизвестная ошибка. Проверьте журнал.\n";
-            Logger::error("Главное меню: неизвестная ошибка.");
+        } catch (const std::filesystem::filesystem_error& error) {
+            std::cout << "Ошибка файловой системы. Проверьте журнал.\n";
+            Logger::exception("Главное меню", error);
+        } catch (const std::ios_base::failure& error) {
+            std::cout << "Ошибка файлового потока. Проверьте журнал.\n";
+            Logger::exception("Главное меню", error);
+        } catch (const std::format_error& error) {
+            std::cout << "Ошибка форматирования данных. Проверьте журнал.\n";
+            Logger::exception("Главное меню", error);
         }
     }
 }

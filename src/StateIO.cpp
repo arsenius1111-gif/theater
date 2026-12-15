@@ -91,8 +91,8 @@ std::string readRequiredLine(
         line.pop_back();
     }
 
-    constexpr std::string_view utf8Bom = "\xEF\xBB\xBF";
-    if (allowUtf8Bom && line.starts_with(utf8Bom)) {
+    if (const std::string_view utf8Bom = "\357\273\277";
+        allowUtf8Bom && line.starts_with(utf8Bom)) {
         line.erase(0, utf8Bom.size());
     }
 
@@ -118,15 +118,15 @@ std::string readRequiredLine(
     return line;
 }
 
-template <typename Parser>
+template <typename ParsedValue>
 void parseExactLine(
     const std::string& line,
     std::string_view description,
-    Parser&& parser
+    ParsedValue& parsedValue,
+    void (*parser)(std::istream&, ParsedValue&)
 ) {
     std::istringstream input(line);
-    parser(input);
-
+    parser(input, parsedValue);
     input >> std::ws;
 
     if (input.peek() != std::char_traits<char>::eof()) {
@@ -156,14 +156,12 @@ Integer readIntegerToken(
     }
 
     Integer value{};
-    const auto conversion = std::from_chars(
-        token.data(),
-        token.data() + token.size(),
-        value
-    );
-
-    if (conversion.ec != std::errc{} ||
-        conversion.ptr != token.data() + token.size()) {
+    if (const auto conversion = std::from_chars(
+            token.data(),
+            token.data() + token.size(),
+            value
+        ); conversion.ec != std::errc{} ||
+           conversion.ptr != token.data() + token.size()) {
         throw InvalidDataException(
             std::format(
                 "Некорректное числовое значение «{}» в поле {}.",
@@ -182,8 +180,7 @@ std::string readQuotedString(
 ) {
     input >> std::ws;
 
-    char delimiter = '\0';
-    if (!input.get(delimiter) || delimiter != '"') {
+    if (char delimiter = '\0'; !input.get(delimiter) || delimiter != '"') {
         throw InvalidDataException(
             std::format(
                 "Поле {} должно быть записано в кавычках.",
@@ -428,52 +425,75 @@ PerformancePtr makePerformance(const PerformanceRecord& record) {
     return performance;
 }
 
+void parsePerformanceRecordLine(
+    std::istream& lineInput,
+    PerformanceRecord& record
+) {
+    if (std::string keyword; !(lineInput >> keyword) || keyword != "PERFORMANCE") {
+        throw InvalidDataException("Ожидалась запись PERFORMANCE.");
+    }
+
+    record.id = readIntegerToken<std::size_t>(lineInput, "ID спектакля");
+    if (!(lineInput >> record.type)) {
+        throw InvalidDataException("Отсутствует тип спектакля.");
+    }
+
+    record.title = readQuotedString(lineInput, "название спектакля");
+    record.director = readQuotedString(lineInput, "режиссёр");
+    record.genre = readQuotedString(lineInput, "жанр");
+    record.duration = readIntegerToken<int>(lineInput, "длительность");
+    record.ageRestriction = readIntegerToken<int>(
+        lineInput,
+        "возрастное ограничение"
+    );
+    record.special = readIntegerToken<int>(
+        lineInput,
+        "специальная характеристика спектакля"
+    );
+}
+
 PerformanceRecord readPerformanceRecord(
     std::istream& input,
     std::size_t recordNumber
 ) {
     PerformanceRecord record;
-    const std::string line = readRequiredLine(
-        input,
-        std::format("спектакль №{}", recordNumber + 1)
-    );
-
-    parseExactLine(
-        line,
-        std::format("спектакль №{}", recordNumber + 1),
-        [&record](std::istream& lineInput) {
-            std::string keyword;
-
-            if (!(lineInput >> keyword) || keyword != "PERFORMANCE") {
-                throw InvalidDataException(
-                    "Ожидалась запись PERFORMANCE."
-                );
-            }
-
-            record.id = readIntegerToken<std::size_t>(lineInput, "ID спектакля");
-
-            if (!(lineInput >> record.type)) {
-                throw InvalidDataException(
-                    "Отсутствует тип спектакля."
-                );
-            }
-
-            record.title = readQuotedString(lineInput, "название спектакля");
-            record.director = readQuotedString(lineInput, "режиссёр");
-            record.genre = readQuotedString(lineInput, "жанр");
-            record.duration = readIntegerToken<int>(lineInput, "длительность");
-            record.ageRestriction = readIntegerToken<int>(
-                lineInput,
-                "возрастное ограничение"
-            );
-            record.special = readIntegerToken<int>(
-                lineInput,
-                "специальная характеристика спектакля"
-            );
-        }
-    );
-
+    const std::string description = std::format("спектакль №{}", recordNumber + 1);
+    const std::string line = readRequiredLine(input, description);
+    parseExactLine(line, description, record, parsePerformanceRecordLine);
     return record;
+}
+
+void parseHallRecordLine(std::istream& lineInput, HallRecord& record) {
+    if (std::string keyword; !(lineInput >> keyword) || keyword != "HALL") {
+        throw InvalidDataException("Ожидалась запись HALL.");
+    }
+
+    record.number = readIntegerToken<int>(lineInput, "номер зала");
+    record.capacity = readIntegerToken<int>(lineInput, "вместимость зала");
+    record.ticketsSold = readIntegerToken<int>(
+        lineInput,
+        "количество проданных билетов"
+    );
+
+    const std::size_t linkCount = readIntegerToken<std::size_t>(
+        lineInput,
+        "количество спектаклей в репертуаре"
+    );
+    if (linkCount > maxRecords) {
+        throw InvalidDataException(
+            "Количество спектаклей в репертуаре превышает допустимый предел."
+        );
+    }
+
+    record.links.reserve(linkCount);
+    for (std::size_t i = 0; i < linkCount; ++i) {
+        record.links.push_back(
+            readIntegerToken<std::size_t>(
+                lineInput,
+                "ID спектакля в репертуаре"
+            )
+        );
+    }
 }
 
 HallRecord readHallRecord(
@@ -481,54 +501,9 @@ HallRecord readHallRecord(
     std::size_t recordNumber
 ) {
     HallRecord record;
-    const std::string line = readRequiredLine(
-        input,
-        std::format("зал №{}", recordNumber + 1)
-    );
-
-    parseExactLine(
-        line,
-        std::format("зал №{}", recordNumber + 1),
-        [&record](std::istream& lineInput) {
-            std::string keyword;
-
-            if (!(lineInput >> keyword) || keyword != "HALL") {
-                throw InvalidDataException(
-                    "Ожидалась запись HALL."
-                );
-            }
-
-            record.number = readIntegerToken<int>(lineInput, "номер зала");
-            record.capacity = readIntegerToken<int>(lineInput, "вместимость зала");
-            record.ticketsSold = readIntegerToken<int>(
-                lineInput,
-                "количество проданных билетов"
-            );
-
-            const std::size_t linkCount = readIntegerToken<std::size_t>(
-                lineInput,
-                "количество спектаклей в репертуаре"
-            );
-
-            if (linkCount > maxRecords) {
-                throw InvalidDataException(
-                    "Количество спектаклей в репертуаре превышает допустимый предел."
-                );
-            }
-
-            record.links.reserve(linkCount);
-
-            for (std::size_t i = 0; i < linkCount; ++i) {
-                record.links.push_back(
-                    readIntegerToken<std::size_t>(
-                        lineInput,
-                        "ID спектакля в репертуаре"
-                    )
-                );
-            }
-        }
-    );
-
+    const std::string description = std::format("зал №{}", recordNumber + 1);
+    const std::string line = readRequiredLine(input, description);
+    parseExactLine(line, description, record, parseHallRecordLine);
     return record;
 }
 
@@ -581,47 +556,64 @@ Hall makeHall(const HallRecord& record, const Catalog& catalog) {
     return hall;
 }
 
+struct SectionCountRecord {
+    std::string_view expectedMarker;
+    std::string_view description;
+    std::size_t count = 0;
+};
+
+void parseSectionCountLine(
+    std::istream& lineInput,
+    SectionCountRecord& record
+) {
+    if (std::string marker; !(lineInput >> marker) || marker != record.expectedMarker) {
+        throw InvalidDataException(
+            std::format(
+                "Ожидался маркер секции {}.",
+                record.expectedMarker
+            )
+        );
+    }
+
+    record.count = readIntegerToken<std::size_t>(
+        lineInput,
+        std::format("количество записей: {}", record.description)
+    );
+
+    if (record.count > maxRecords) {
+        throw InvalidDataException(
+            std::format(
+                "Количество записей «{}» превышает допустимый предел {}.",
+                record.description,
+                maxRecords
+            )
+        );
+    }
+}
+
 std::size_t readSectionCount(
     std::istream& input,
     std::string_view expectedMarker,
     std::string_view description
 ) {
     const std::string line = readRequiredLine(input, description);
-    std::size_t count = 0;
+    SectionCountRecord record{expectedMarker, description, 0};
+    parseExactLine(line, description, record, parseSectionCountLine);
+    return record.count;
+}
 
-    parseExactLine(
-        line,
-        description,
-        [&count, expectedMarker, description](std::istream& lineInput) {
-            std::string marker;
+struct HeaderRecord {
+    int version = 0;
+};
 
-            if (!(lineInput >> marker) || marker != expectedMarker) {
-                throw InvalidDataException(
-                    std::format(
-                        "Ожидался маркер секции {}.",
-                        expectedMarker
-                    )
-                );
-            }
+void parseHeaderLine(std::istream& lineInput, HeaderRecord& record) {
+    if (std::string signature; !(lineInput >> signature) || signature != "THEATER_STATE") {
+        throw InvalidDataException(
+            "Неверная сигнатура файла состояния. Ожидался THEATER_STATE."
+        );
+    }
 
-            count = readIntegerToken<std::size_t>(
-                lineInput,
-                std::format("количество записей: {}", description)
-            );
-
-            if (count > maxRecords) {
-                throw InvalidDataException(
-                    std::format(
-                        "Количество записей «{}» превышает допустимый предел {}.",
-                        description,
-                        maxRecords
-                    )
-                );
-            }
-        }
-    );
-
-    return count;
+    record.version = readIntegerToken<int>(lineInput, "версия файла");
 }
 
 } // namespace
@@ -670,29 +662,14 @@ void readHeader(std::istream& input) {
         "заголовок файла",
         true
     );
-    int version = 0;
+    HeaderRecord header;
+    parseExactLine(line, "заголовок файла", header, parseHeaderLine);
 
-    parseExactLine(
-        line,
-        "заголовок файла",
-        [&version](std::istream& lineInput) {
-            std::string signature;
-
-            if (!(lineInput >> signature) || signature != "THEATER_STATE") {
-                throw InvalidDataException(
-                    "Неверная сигнатура файла состояния. Ожидался THEATER_STATE."
-                );
-            }
-
-            version = readIntegerToken<int>(lineInput, "версия файла");
-        }
-    );
-
-    if (version != formatVersion) {
+    if (header.version != formatVersion) {
         throw InvalidDataException(
             std::format(
                 "Неподдерживаемая версия файла состояния: {}. Ожидается версия {}.",
-                version,
+                header.version,
                 formatVersion
             )
         );

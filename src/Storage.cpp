@@ -32,6 +32,112 @@ struct LoadedState {
     Collection<Hall> halls;
 };
 
+void validatePerformance(
+    const std::shared_ptr<Performance>& performance,
+    std::unordered_set<const Performance*>& catalogItems
+) {
+    if (!performance) {
+        throw InvalidDataException("Каталог содержит пустую запись.");
+    }
+
+    if (!isValidText(performance->getTitle(), 150) ||
+        !isValidPersonName(performance->getDirector()) ||
+        !isValidText(performance->getGenre(), 80)) {
+        throw InvalidDataException(
+            "В каталоге обнаружен спектакль с некорректными текстовыми данными."
+        );
+    }
+
+    if (performance->getDuration() <= 0 || performance->getAgeRestriction() < 0) {
+        throw InvalidDataException(
+            "В каталоге обнаружены некорректные характеристики спектакля."
+        );
+    }
+
+    static_cast<void>(PerformanceTraits::typeCode(*performance));
+    catalogItems.insert(performance.get());
+}
+
+void validateCatalog(
+    const Catalog& catalog,
+    std::unordered_set<const Performance*>& catalogItems
+) {
+    for (const auto& performance : catalog) {
+        validatePerformance(performance, catalogItems);
+    }
+}
+
+void validateHallProperties(
+    const Hall& hall,
+    std::unordered_set<int>& hallNumbers
+) {
+    if (hall.getNumber() <= 0 || hall.getCapacity() <= 0 ||
+        hall.getTicketsSold() < 0 || hall.getTicketsSold() > hall.getCapacity()) {
+        throw InvalidDataException(
+            std::format("В зале №{} обнаружены некорректные характеристики.", hall.getNumber())
+        );
+    }
+
+    if (!hallNumbers.insert(hall.getNumber()).second) {
+        throw InvalidDataException(
+            std::format("Обнаружен повторяющийся номер зала: {}.", hall.getNumber())
+        );
+    }
+}
+
+void validateHallRepertoire(
+    const Hall& hall,
+    const std::unordered_set<const Performance*>& catalogItems,
+    std::size_t& totalLinks
+) {
+    const auto& repertoire = hall.getPerformances();
+    const std::size_t remainingLinks = DomainRules::maxTotalRepertoireLinks - totalLinks;
+
+    if (repertoire.size() > DomainRules::maxRecords ||
+        repertoire.size() > remainingLinks) {
+        throw InvalidDataException(
+            "Общее количество связей залов со спектаклями превышает допустимый предел."
+        );
+    }
+    totalLinks += repertoire.size();
+
+    int totalDuration = 0;
+    for (const auto& performance : repertoire) {
+        if (!performance || !catalogItems.contains(performance.get())) {
+            throw InvalidDataException(
+                std::format(
+                    "Репертуар зала №{} содержит отсутствующий в каталоге спектакль.",
+                    hall.getNumber()
+                )
+            );
+        }
+
+        if (!DomainRules::canAddRepertoireDuration(
+                totalDuration,
+                performance->getDuration())) {
+            throw InvalidDataException(
+                std::format(
+                    "Длительность репертуара зала №{} превышает {} минут.",
+                    hall.getNumber(),
+                    DomainRules::maxRepertoireMinutes
+                )
+            );
+        }
+
+        totalDuration += performance->getDuration();
+    }
+}
+
+void validateHall(
+    const Hall& hall,
+    const std::unordered_set<const Performance*>& catalogItems,
+    std::unordered_set<int>& hallNumbers,
+    std::size_t& totalLinks
+) {
+    validateHallProperties(hall, hallNumbers);
+    validateHallRepertoire(hall, catalogItems, totalLinks);
+}
+
 void validateState(
     const Collection<Hall>& halls,
     const Catalog& catalog
@@ -43,84 +149,14 @@ void validateState(
 
     std::unordered_set<const Performance*> catalogItems;
     catalogItems.reserve(catalog.size());
+    validateCatalog(catalog, catalogItems);
 
-    for (const auto& performance : catalog) {
-        if (!performance) {
-            throw InvalidDataException("Каталог содержит пустую запись.");
-        }
-
-        if (!isValidText(performance->getTitle(), 150) ||
-            !isValidPersonName(performance->getDirector()) ||
-            !isValidText(performance->getGenre(), 80)) {
-            throw InvalidDataException(
-                "В каталоге обнаружен спектакль с некорректными текстовыми данными."
-            );
-        }
-
-        if (performance->getDuration() <= 0 ||
-            performance->getAgeRestriction() < 0) {
-            throw InvalidDataException(
-                "В каталоге обнаружены некорректные характеристики спектакля."
-            );
-        }
-
-        // Проверка поддерживаемого производного типа выполняется до записи.
-        static_cast<void>(PerformanceTraits::typeCode(*performance));
-        catalogItems.insert(performance.get());
-    }
-
-    std::set<int> hallNumbers;
+    std::unordered_set<int> hallNumbers;
+    hallNumbers.reserve(halls.size());
     std::size_t totalLinks = 0;
 
     for (const Hall& hall : halls) {
-        if (hall.getNumber() <= 0 || hall.getCapacity() <= 0 ||
-            hall.getTicketsSold() < 0 ||
-            hall.getTicketsSold() > hall.getCapacity()) {
-            throw InvalidDataException(
-                std::format("В зале №{} обнаружены некорректные характеристики.", hall.getNumber())
-            );
-        }
-
-        if (!hallNumbers.insert(hall.getNumber()).second) {
-            throw InvalidDataException(
-                std::format("Обнаружен повторяющийся номер зала: {}.", hall.getNumber())
-            );
-        }
-
-        const auto& repertoire = hall.getPerformances();
-        if (repertoire.size() > DomainRules::maxRecords ||
-            repertoire.size() > DomainRules::maxTotalRepertoireLinks - totalLinks) {
-            throw InvalidDataException(
-                "Общее количество связей залов со спектаклями превышает допустимый предел."
-            );
-        }
-        totalLinks += repertoire.size();
-
-        int totalDuration = 0;
-        for (const auto& performance : repertoire) {
-            if (!performance || !catalogItems.contains(performance.get())) {
-                throw InvalidDataException(
-                    std::format(
-                        "Репертуар зала №{} содержит отсутствующий в каталоге спектакль.",
-                        hall.getNumber()
-                    )
-                );
-            }
-
-            if (!DomainRules::canAddRepertoireDuration(
-                    totalDuration,
-                    performance->getDuration())) {
-                throw InvalidDataException(
-                    std::format(
-                        "Длительность репертуара зала №{} превышает {} минут.",
-                        hall.getNumber(),
-                        DomainRules::maxRepertoireMinutes
-                    )
-                );
-            }
-
-            totalDuration += performance->getDuration();
-        }
+        validateHall(hall, catalogItems, hallNumbers, totalLinks);
     }
 }
 
@@ -155,19 +191,16 @@ bool writeStateFile(
     try {
         validateState(halls, catalog);
 
-        std::string errorMessage;
-        const bool written = FileOperations::writeAtomically(
-            path,
-            [&halls, &catalog](std::ostream& output) {
-                StateIO::writeHeader(output);
-                StateIO::writeCatalog(output, catalog);
-                StateIO::writeHalls(output, halls, catalog);
-                StateIO::writeFooter(output);
-            },
-            errorMessage
-        );
-
-        if (!written) {
+        if (std::string errorMessage;
+            !FileOperations::writeAtomically(
+                path,
+                [&halls, &catalog](std::ostream& output) {
+                    StateIO::writeHeader(output);
+                    StateIO::writeCatalog(output, catalog);
+                    StateIO::writeHalls(output, halls, catalog);
+                    StateIO::writeFooter(output);
+                },
+                errorMessage)) {
             Logger::error(
                 std::format("{} не выполнено: {}", operationName, errorMessage)
             );
@@ -183,15 +216,28 @@ bool writeStateFile(
             )
         );
         return true;
-    } catch (const std::exception& error) {
+    } catch (const InvalidDataException& error) {
         Logger::exception(
             std::format("{}: {}", operationName, path.string()),
             error
         );
         return false;
-    } catch (...) {
-        Logger::error(
-            std::format("{}: неизвестная ошибка для {}.", operationName, path.string())
+    } catch (const std::ios_base::failure& error) {
+        Logger::exception(
+            std::format("{}: ошибка потока для {}", operationName, path.string()),
+            error
+        );
+        return false;
+    } catch (const fs::filesystem_error& error) {
+        Logger::exception(
+            std::format("{}: ошибка файловой системы для {}", operationName, path.string()),
+            error
+        );
+        return false;
+    } catch (const std::format_error& error) {
+        Logger::exception(
+            std::format("{}: ошибка форматирования для {}", operationName, path.string()),
+            error
         );
         return false;
     }
@@ -203,9 +249,8 @@ bool readStateSnapshot(
     std::string_view operationName
 ) {
     std::ifstream input;
-    std::string errorMessage;
 
-    if (!FileOperations::openInputFile(path, input, errorMessage)) {
+    if (std::string errorMessage; !FileOperations::openInputFile(path, input, errorMessage)) {
         Logger::error(
             std::format("{} отменена: {}", operationName, errorMessage)
         );
@@ -222,8 +267,8 @@ bool readStateSnapshot(
         );
 
         fs::path quarantinedPath;
-        std::string quarantineError;
-        if (FileOperations::quarantine(path, quarantinedPath, quarantineError)) {
+        if (std::string quarantineError;
+            FileOperations::quarantine(path, quarantinedPath, quarantineError)) {
             Logger::warning(
                 std::format("Повреждённый файл сохранён: {}.", quarantinedPath.string())
             );
@@ -231,15 +276,22 @@ bool readStateSnapshot(
             Logger::error(quarantineError);
         }
         return false;
-    } catch (const std::exception& error) {
+    } catch (const std::ios_base::failure& error) {
         Logger::exception(
             std::format("{}: ошибка чтения {}", operationName, path.string()),
             error
         );
         return false;
-    } catch (...) {
-        Logger::error(
-            std::format("{}: неизвестная ошибка чтения {}.", operationName, path.string())
+    } catch (const fs::filesystem_error& error) {
+        Logger::exception(
+            std::format("{}: ошибка файловой системы для {}", operationName, path.string()),
+            error
+        );
+        return false;
+    } catch (const std::format_error& error) {
+        Logger::exception(
+            std::format("{}: ошибка разбора {}", operationName, path.string()),
+            error
         );
         return false;
     }
@@ -357,8 +409,8 @@ bool Storage::createReport(
         validateState(halls, catalog);
         const std::string reportText = Report::build(halls, catalog);
 
-        std::string errorMessage;
-        if (!FileOperations::writeAtomically(
+        if (std::string errorMessage;
+            !FileOperations::writeAtomically(
                 path,
                 [&reportText](std::ostream& output) { output << reportText; },
                 errorMessage)) {
@@ -376,15 +428,28 @@ bool Storage::createReport(
             )
         );
         return true;
-    } catch (const std::exception& error) {
+    } catch (const InvalidDataException& error) {
         Logger::exception(
             std::format("Формирование отчёта: {}", path.string()),
             error
         );
         return false;
-    } catch (...) {
-        Logger::error(
-            std::format("Формирование отчёта: неизвестная ошибка для {}.", path.string())
+    } catch (const std::ios_base::failure& error) {
+        Logger::exception(
+            std::format("Формирование отчёта: ошибка потока {}", path.string()),
+            error
+        );
+        return false;
+    } catch (const fs::filesystem_error& error) {
+        Logger::exception(
+            std::format("Формирование отчёта: ошибка файловой системы {}", path.string()),
+            error
+        );
+        return false;
+    } catch (const std::format_error& error) {
+        Logger::exception(
+            std::format("Формирование отчёта: ошибка форматирования {}", path.string()),
+            error
         );
         return false;
     }
