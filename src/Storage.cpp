@@ -268,18 +268,16 @@ bool performStateWrite(
 
     std::string errorMessage;
 
-    const bool written = FileOperations::writeAtomically(
-        path,
-        [&halls, &catalog](std::ostream& output) {
-            StateIO::writeHeader(output);
-            StateIO::writeCatalog(output, catalog);
-            StateIO::writeHalls(output, halls, catalog);
-            StateIO::writeFooter(output);
-        },
-        errorMessage
-    );
-
-    if (!written) {
+    if (const bool written = FileOperations::writeAtomically(
+            path,
+            [&halls, &catalog](std::ostream& output) {
+                StateIO::writeHeader(output);
+                StateIO::writeCatalog(output, catalog);
+                StateIO::writeHalls(output, halls, catalog);
+                StateIO::writeFooter(output);
+            },
+            errorMessage
+        ); !written) {
         Logger::error(
             std::format(
                 "{} не выполнено: {}",
@@ -417,15 +415,13 @@ bool performReportCreation(
 
     std::string errorMessage;
 
-    const bool written = FileOperations::writeAtomically(
-        path,
-        [&reportText](std::ostream& output) {
-            output << reportText;
-        },
-        errorMessage
-    );
-
-    if (!written) {
+    if (const bool written = FileOperations::writeAtomically(
+            path,
+            [&reportText](std::ostream& output) {
+                output << reportText;
+            },
+            errorMessage
+        ); !written) {
         Logger::error(
             std::format(
                 "Формирование отчёта отменено: {}",
@@ -459,7 +455,7 @@ bool loadStateFile(
         return false;
     }
 
-    // Применение данных происходит только после полного разбора и проверки.
+    // Данные применяются только после полного разбора и проверки.
     halls = std::move(loaded.halls);
     catalog = std::move(loaded.catalog);
 
@@ -558,7 +554,7 @@ bool Storage::importState(
     }
 
     // Сначала надёжно сохраняем импорт во внутренний файл.
-    // Только после успешной записи меняем активные коллекции в памяти.
+    // Только после успешной записи меняем активные коллекции.
     if (!writeStateFile(
             DataPaths::state,
             imported.halls,
