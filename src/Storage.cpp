@@ -166,7 +166,6 @@ void validateState(
 
     std::unordered_set<const Performance*> catalogItems;
     catalogItems.reserve(catalog.size());
-
     validateCatalog(catalog, catalogItems);
 
     std::unordered_set<int> hallNumbers;
@@ -199,7 +198,6 @@ LoadedState parseState(std::istream& input) {
     }
 
     validateState(state.halls, state.catalog);
-
     return state;
 }
 
@@ -260,6 +258,50 @@ bool executeStorageOperation(
     return false;
 }
 
+bool performStateWrite(
+    const fs::path& path,
+    const Collection<Hall>& halls,
+    const Catalog& catalog,
+    std::string_view operationName
+) {
+    validateState(halls, catalog);
+
+    std::string errorMessage;
+
+    const bool written = FileOperations::writeAtomically(
+        path,
+        [&halls, &catalog](std::ostream& output) {
+            StateIO::writeHeader(output);
+            StateIO::writeCatalog(output, catalog);
+            StateIO::writeHalls(output, halls, catalog);
+            StateIO::writeFooter(output);
+        },
+        errorMessage
+    );
+
+    if (!written) {
+        Logger::error(
+            std::format(
+                "{} не выполнено: {}",
+                operationName,
+                errorMessage
+            )
+        );
+        return false;
+    }
+
+    Logger::info(
+        std::format(
+            "{}: {} ({}).",
+            operationName,
+            path.string(),
+            countsText(halls, catalog)
+        )
+    );
+
+    return true;
+}
+
 bool writeStateFile(
     const fs::path& path,
     const Collection<Hall>& halls,
@@ -273,40 +315,13 @@ bool writeStateFile(
             "ошибка потока для",
             "ошибка файловой системы для",
             "ошибка форматирования для",
-            [&]() {
-                validateState(halls, catalog);
-
-                if (std::string errorMessage;
-                    !FileOperations::writeAtomically(
-                        path,
-                        [&halls, &catalog](std::ostream& output) {
-                            StateIO::writeHeader(output);
-                            StateIO::writeCatalog(output, catalog);
-                            StateIO::writeHalls(output, halls, catalog);
-                            StateIO::writeFooter(output);
-                        },
-                        errorMessage)) {
-                    Logger::error(
-                        std::format(
-                            "{} не выполнено: {}",
-                            operationName,
-                            errorMessage
-                        )
-                    );
-
-                    return false;
-                }
-
-                Logger::info(
-                    std::format(
-                        "{}: {} ({}).",
-                        operationName,
-                        path.string(),
-                        countsText(halls, catalog)
-                    )
+            [&path, &halls, &catalog, operationName]() {
+                return performStateWrite(
+                    path,
+                    halls,
+                    catalog,
+                    operationName
                 );
-
-                return true;
             }
         );
     } catch (const InvalidDataException& error) {
@@ -354,7 +369,7 @@ bool readStateSnapshot(
             "ошибка чтения",
             "ошибка файловой системы для",
             "ошибка разбора",
-            [&]() {
+            [&input, &loaded]() {
                 loaded = parseState(input);
                 return true;
             }
@@ -390,6 +405,48 @@ bool readStateSnapshot(
     }
 }
 
+bool performReportCreation(
+    const Collection<Hall>& halls,
+    const Catalog& catalog,
+    const fs::path& path
+) {
+    validateState(halls, catalog);
+
+    const std::string reportText =
+        Report::build(halls, catalog);
+
+    std::string errorMessage;
+
+    const bool written = FileOperations::writeAtomically(
+        path,
+        [&reportText](std::ostream& output) {
+            output << reportText;
+        },
+        errorMessage
+    );
+
+    if (!written) {
+        Logger::error(
+            std::format(
+                "Формирование отчёта отменено: {}",
+                errorMessage
+            )
+        );
+
+        return false;
+    }
+
+    Logger::info(
+        std::format(
+            "Отчёт сформирован: {} ({}).",
+            path.string(),
+            countsText(halls, catalog)
+        )
+    );
+
+    return true;
+}
+
 bool loadStateFile(
     Collection<Hall>& halls,
     Catalog& catalog,
@@ -402,8 +459,7 @@ bool loadStateFile(
         return false;
     }
 
-    // Применение данных происходит только после
-    // полного разбора и проверки.
+    // Применение данных происходит только после полного разбора и проверки.
     halls = std::move(loaded.halls);
     catalog = std::move(loaded.catalog);
 
@@ -502,7 +558,7 @@ bool Storage::importState(
     }
 
     // Сначала надёжно сохраняем импорт во внутренний файл.
-    // Только после успешной записи меняем активные коллекции.
+    // Только после успешной записи меняем активные коллекции в памяти.
     if (!writeStateFile(
             DataPaths::state,
             imported.halls,
@@ -537,38 +593,12 @@ bool Storage::createReport(
             "ошибка потока",
             "ошибка файловой системы",
             "ошибка форматирования",
-            [&]() {
-                validateState(halls, catalog);
-
-                const std::string reportText =
-                    Report::build(halls, catalog);
-
-                if (std::string errorMessage;
-                    !FileOperations::writeAtomically(
-                        path,
-                        [&reportText](std::ostream& output) {
-                            output << reportText;
-                        },
-                        errorMessage)) {
-                    Logger::error(
-                        std::format(
-                            "Формирование отчёта отменено: {}",
-                            errorMessage
-                        )
-                    );
-
-                    return false;
-                }
-
-                Logger::info(
-                    std::format(
-                        "Отчёт сформирован: {} ({}).",
-                        path.string(),
-                        countsText(halls, catalog)
-                    )
+            [&halls, &catalog, &path]() {
+                return performReportCreation(
+                    halls,
+                    catalog,
+                    path
                 );
-
-                return true;
             }
         );
     } catch (const InvalidDataException& error) {
