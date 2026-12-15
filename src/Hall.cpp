@@ -5,8 +5,10 @@
 #include "../Exceptions/CapacityExceededException.h"
 #include "../Exceptions/NotFoundException.h"
 #include "../Exceptions/InvalidOperationException.h"
+#include "../include/DomainRules.h"
 
 #include <iostream>
+#include <string>
 #include <utility>
 
 Hall::Hall(int number_, int capacity_)
@@ -66,7 +68,7 @@ bool Hall::sellTickets(int count) {
             "Количество билетов должно быть положительным.");
     }
 
-    if (ticketsSold + count > capacity) {
+    if (count > capacity - ticketsSold) {
         throw CapacityExceededException(
             "Нельзя продать столько билетов: "
             "превышена вместимость зала.");
@@ -126,18 +128,27 @@ Hall& Hall::operator+=(std::shared_ptr<Performance> p) {
             "Нельзя добавить пустой спектакль.");
     }
 
-    int totalDuration = p->getDuration();
+    int totalDuration = 0;
 
     for (const auto& performance : performances) {
         if (performance) {
+            if (!DomainRules::canAddRepertoireDuration(
+                    totalDuration,
+                    performance->getDuration())) {
+                throw InvalidOperationException(
+                    "Текущий репертуар зала уже нарушает ограничение по длительности.");
+            }
             totalDuration += performance->getDuration();
         }
     }
 
-    if (totalDuration > 480) {
+    if (!DomainRules::canAddRepertoireDuration(
+            totalDuration,
+            p->getDuration())) {
         throw InvalidOperationException(
             "Нельзя добавить спектакль: общая длительность "
-            "репертуара превысит 480 минут.");
+            "репертуара превысит " +
+            std::to_string(DomainRules::maxRepertoireMinutes) + " минут.");
     }
 
     performances.add(std::move(p));

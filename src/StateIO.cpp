@@ -4,6 +4,8 @@
 #include "../include/Musical.h"
 #include "../include/Opera.h"
 #include "../include/PerformanceTraits.h"
+#include "../include/DomainRules.h"
+#include "../include/TextValidation.h"
 
 #include "../Exceptions/InvalidDataException.h"
 
@@ -26,7 +28,6 @@ namespace StateIO {
 namespace {
 
 constexpr std::size_t maxLineLength = 4096;
-constexpr std::size_t maxTotalRepertoireLinks = 100000;
 
 struct PerformanceRecord {
     std::size_t id = 0;
@@ -46,226 +47,6 @@ struct HallRecord {
     std::vector<std::size_t> links;
 };
 
-
-bool isForbiddenFileCodePoint(unsigned int codePoint) noexcept {
-    return codePoint <= 0x1FU ||
-        (codePoint >= 0x7FU && codePoint <= 0x9FU) ||
-        codePoint == 0x00ADU ||
-        (codePoint >= 0x200BU && codePoint <= 0x200FU) ||
-        (codePoint >= 0x202AU && codePoint <= 0x202EU) ||
-        codePoint == 0x2028U || codePoint == 0x2029U ||
-        (codePoint >= 0x2060U && codePoint <= 0x206FU) ||
-        codePoint == 0xFEFFU || codePoint == 0xFFFDU ||
-        (codePoint >= 0xFDD0U && codePoint <= 0xFDEFU) ||
-        (codePoint & 0xFFFFU) == 0xFFFEU ||
-        (codePoint & 0xFFFFU) == 0xFFFFU;
-}
-
-bool decodeFileCodePoint(
-    std::string_view value,
-    std::size_t& index,
-    unsigned int& codePoint
-) noexcept {
-    if (index >= value.size()) {
-        return false;
-    }
-
-    const auto first = static_cast<unsigned char>(value[index]);
-    std::size_t sequenceLength = 0;
-
-    if (first <= 0x7FU) {
-        codePoint = first;
-        sequenceLength = 1;
-    } else if (first >= 0xC2U && first <= 0xDFU) {
-        codePoint = first & 0x1FU;
-        sequenceLength = 2;
-    } else if (first >= 0xE0U && first <= 0xEFU) {
-        codePoint = first & 0x0FU;
-        sequenceLength = 3;
-    } else if (first >= 0xF0U && first <= 0xF4U) {
-        codePoint = first & 0x07U;
-        sequenceLength = 4;
-    } else {
-        return false;
-    }
-
-    if (index + sequenceLength > value.size()) {
-        return false;
-    }
-
-    for (std::size_t offset = 1; offset < sequenceLength; ++offset) {
-        const auto next = static_cast<unsigned char>(value[index + offset]);
-        if ((next & 0xC0U) != 0x80U) {
-            return false;
-        }
-
-        if (offset == 1) {
-            if ((first == 0xE0U && next < 0xA0U) ||
-                (first == 0xEDU && next > 0x9FU) ||
-                (first == 0xF0U && next < 0x90U) ||
-                (first == 0xF4U && next > 0x8FU)) {
-                return false;
-            }
-        }
-
-        codePoint = (codePoint << 6U) | (next & 0x3FU);
-    }
-
-    index += sequenceLength;
-    return !isForbiddenFileCodePoint(codePoint);
-}
-
-bool isValidFileUtf8(std::string_view value) noexcept {
-    std::size_t index = 0;
-    while (index < value.size()) {
-        unsigned int codePoint = 0;
-        if (!decodeFileCodePoint(value, index, codePoint)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool isFileLetter(unsigned int codePoint) noexcept {
-    return (codePoint >= 0x0041U && codePoint <= 0x005AU) ||
-        (codePoint >= 0x0061U && codePoint <= 0x007AU) ||
-        (codePoint >= 0x00C0U && codePoint <= 0x02AFU &&
-            codePoint != 0x00D7U && codePoint != 0x00F7U) ||
-        (codePoint >= 0x0370U && codePoint <= 0x03FFU) ||
-        (codePoint >= 0x0400U && codePoint <= 0x052FU) ||
-        (codePoint >= 0x0531U && codePoint <= 0x0588U) ||
-        (codePoint >= 0x05D0U && codePoint <= 0x05EAU) ||
-        (codePoint >= 0x0620U && codePoint <= 0x064AU) ||
-        (codePoint >= 0x066EU && codePoint <= 0x06D3U) ||
-        (codePoint >= 0x0710U && codePoint <= 0x074AU) ||
-        (codePoint >= 0x0904U && codePoint <= 0x0939U) ||
-        (codePoint >= 0x0E01U && codePoint <= 0x0E2EU) ||
-        (codePoint >= 0x1E00U && codePoint <= 0x1EFFU) ||
-        (codePoint >= 0x3041U && codePoint <= 0x3096U) ||
-        (codePoint >= 0x30A1U && codePoint <= 0x30FAU) ||
-        (codePoint >= 0x3400U && codePoint <= 0x4DBFU) ||
-        (codePoint >= 0x4E00U && codePoint <= 0x9FFFU) ||
-        (codePoint >= 0xAC00U && codePoint <= 0xD7A3U);
-}
-
-bool isFileDigit(unsigned int codePoint) noexcept {
-    return (codePoint >= 0x0030U && codePoint <= 0x0039U) ||
-        (codePoint >= 0x0660U && codePoint <= 0x0669U) ||
-        (codePoint >= 0x06F0U && codePoint <= 0x06F9U) ||
-        (codePoint >= 0x0966U && codePoint <= 0x096FU);
-}
-
-bool isFileCombiningMark(unsigned int codePoint) noexcept {
-    return (codePoint >= 0x0300U && codePoint <= 0x036FU) ||
-        (codePoint >= 0x0483U && codePoint <= 0x0489U) ||
-        (codePoint >= 0x1AB0U && codePoint <= 0x1AFFU) ||
-        (codePoint >= 0x1DC0U && codePoint <= 0x1DFFU) ||
-        (codePoint >= 0x20D0U && codePoint <= 0x20FFU) ||
-        (codePoint >= 0xFE20U && codePoint <= 0xFE2FU);
-}
-
-bool isFilePunctuation(unsigned int codePoint) noexcept {
-    constexpr std::string_view asciiPunctuation = R"(!&'()+,-./:;?[]_"%)";
-    if (codePoint <= 0x7FU) {
-        return asciiPunctuation.find(static_cast<char>(codePoint)) !=
-            std::string_view::npos;
-    }
-
-    return codePoint == 0x00ABU || codePoint == 0x00BBU ||
-        codePoint == 0x0589U || codePoint == 0x058AU ||
-        (codePoint >= 0x2010U && codePoint <= 0x2015U) ||
-        (codePoint >= 0x2018U && codePoint <= 0x201FU) ||
-        codePoint == 0x2026U || codePoint == 0x2116U;
-}
-
-bool isValidStateText(
-    std::string_view value,
-    std::size_t maxLength
-) noexcept {
-    if (value.empty() || value.size() > maxLength || !isValidFileUtf8(value)) {
-        return false;
-    }
-
-    std::size_t index = 0;
-    bool hasLetterOrDigit = false;
-    bool previousWasLetter = false;
-    bool tokenHasLetters = false;
-    bool tokenHasDigits = false;
-
-    while (index < value.size()) {
-        unsigned int codePoint = 0;
-        if (!decodeFileCodePoint(value, index, codePoint)) {
-            return false;
-        }
-
-        if (isFileLetter(codePoint)) {
-            if (tokenHasDigits) {
-                return false;
-            }
-            hasLetterOrDigit = true;
-            tokenHasLetters = true;
-            previousWasLetter = true;
-            continue;
-        }
-
-        if (isFileDigit(codePoint)) {
-            if (tokenHasLetters) {
-                return false;
-            }
-            hasLetterOrDigit = true;
-            tokenHasDigits = true;
-            previousWasLetter = false;
-            continue;
-        }
-
-        if (codePoint == 0x20U || isFilePunctuation(codePoint)) {
-            tokenHasLetters = false;
-            tokenHasDigits = false;
-            previousWasLetter = false;
-            continue;
-        }
-
-        if (isFileCombiningMark(codePoint) && previousWasLetter) {
-            continue;
-        }
-
-        return false;
-    }
-
-    return hasLetterOrDigit;
-}
-
-bool isValidStatePersonName(std::string_view value) noexcept {
-    if (value.empty() || value.size() > 100 || !isValidFileUtf8(value)) {
-        return false;
-    }
-
-    std::size_t index = 0;
-    bool hasLetter = false;
-    bool previousWasLetter = false;
-
-    while (index < value.size()) {
-        unsigned int codePoint = 0;
-        if (!decodeFileCodePoint(value, index, codePoint)) {
-            return false;
-        }
-
-        if (isFileLetter(codePoint)) {
-            hasLetter = true;
-            previousWasLetter = true;
-        } else if (codePoint == 0x20U || codePoint == 0x2DU ||
-                   codePoint == 0x27U || codePoint == 0x2EU ||
-                   codePoint == 0x2019U) {
-            previousWasLetter = false;
-        } else if (isFileCombiningMark(codePoint) && previousWasLetter) {
-
-        } else {
-            return false;
-        }
-    }
-
-    return hasLetter;
-}
 
 std::string readRequiredLine(
     std::istream& input,
@@ -293,7 +74,11 @@ std::string readRequiredLine(
         line.push_back(character);
     }
 
-    if (input.bad() || (line.empty() && input.eof())) {
+    if (input.bad()) {
+        throw std::ios_base::failure("Ошибка чтения файла состояния.");
+    }
+
+    if (line.empty() && input.eof()) {
         throw InvalidDataException(
             std::format(
                 "Неожиданный конец файла при чтении: {}.",
@@ -320,7 +105,7 @@ std::string readRequiredLine(
         );
     }
 
-    if (!isValidFileUtf8(line)) {
+    if (!TextValidation::isValidUtf8(line)) {
         throw InvalidDataException(
             std::format(
                 "Строка «{}» содержит некорректный UTF-8, управляющие "
@@ -444,7 +229,7 @@ std::string readQuotedString(
         );
     }
 
-    if (!isValidFileUtf8(value)) {
+    if (!TextValidation::isValidUtf8(value)) {
         throw InvalidDataException(
             std::format(
                 "Текстовое поле {} содержит некорректные символы.",
@@ -543,17 +328,16 @@ void validatePerformanceRecord(
         );
     }
 
-    if (!isValidStateText(record.title, 150)) {
+    if (!TextValidation::isValidText(record.title, 150)) {
         throw InvalidDataException(
             std::format(
-                "Название спектакля с ID {} содержит недопустимые символы "
-                "или смешивает буквы и цифры внутри одного слова.",
+                "Название спектакля с ID {} содержит недопустимые символы.",
                 record.id
             )
         );
     }
 
-    if (!isValidStatePersonName(record.director)) {
+    if (!TextValidation::isValidPersonName(record.director)) {
         throw InvalidDataException(
             std::format(
                 "Имя режиссёра в записи спектакля с ID {} содержит "
@@ -563,7 +347,7 @@ void validatePerformanceRecord(
         );
     }
 
-    if (!isValidStateText(record.genre, 80)) {
+    if (!TextValidation::isValidText(record.genre, 80)) {
         throw InvalidDataException(
             std::format(
                 "Жанр спектакля с ID {} содержит недопустимые символы.",
@@ -780,12 +564,12 @@ Hall makeHall(const HallRecord& record, const Catalog& catalog) {
         }
 
         const int performanceDuration = catalog[id]->getDuration();
-        if (performanceDuration > maxRepertoireMinutes - totalDuration) {
+        if (!DomainRules::canAddRepertoireDuration(totalDuration, performanceDuration)) {
             throw InvalidDataException(
                 std::format(
                     "Длительность репертуара зала №{} превышает {} минут.",
                     record.number,
-                    maxRepertoireMinutes
+                    DomainRules::maxRepertoireMinutes
                 )
             );
         }
@@ -951,7 +735,7 @@ Collection<Hall> readHalls(
         const HallRecord record = readHallRecord(input, i);
         validateHallRecord(record);
 
-        if (record.links.size() > maxTotalRepertoireLinks - totalLinks) {
+        if (record.links.size() > DomainRules::maxTotalRepertoireLinks - totalLinks) {
             throw InvalidDataException(
                 "Общее количество связей залов со спектаклями "
                 "превышает допустимый предел."

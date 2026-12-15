@@ -12,6 +12,7 @@
 #include <ctime>
 #include <deque>
 #include <filesystem>
+#include <ios>
 #include <format>
 #include <fstream>
 #include <iomanip>
@@ -43,6 +44,14 @@ const char* levelName(LogLevel level) {
 }
 
 std::string exceptionTypeName(const std::exception& error) {
+    if (dynamic_cast<const std::filesystem::filesystem_error*>(&error)) {
+        return "filesystem_error";
+    }
+
+    if (dynamic_cast<const std::ios_base::failure*>(&error)) {
+        return "ios_base::failure";
+    }
+
     if (dynamic_cast<const InvalidDataException*>(&error)) {
         return "InvalidDataException";
     }
@@ -214,7 +223,10 @@ bool Logger::readLastLines(
         }
     }
 
-    lines.assign(window.begin(), window.end());
+    if (input.bad()) {
+        return false;
+    }
 
+    lines.assign(window.begin(), window.end());
     return true;
 }

@@ -4,6 +4,7 @@
 #include "Collection.h"
 #include "Hall.h"
 #include "Performance.h"
+#include "DomainRules.h"
 
 #include <iosfwd>
 #include <memory>
@@ -14,8 +15,8 @@ using PerformancePtr = std::shared_ptr<Performance>;
 using Catalog = Collection<PerformancePtr>;
 
 constexpr int formatVersion = 2;
-constexpr std::size_t maxRecords = 10000;
-constexpr int maxRepertoireMinutes = 480;
+inline constexpr std::size_t maxRecords = DomainRules::maxRecords;
+inline constexpr int maxRepertoireMinutes = DomainRules::maxRepertoireMinutes;
 
 void writeHeader(std::ostream& output);
 void writeCatalog(std::ostream& output, const Catalog& catalog);

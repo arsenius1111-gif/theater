@@ -24,81 +24,95 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <system_error>
 
 MainMenu::MainMenu() {
-std::error_code error;
-const auto workingDirectory = std::filesystem::current_path(error);
+    std::error_code error;
+    const auto workingDirectory = std::filesystem::current_path(error);
 
-Logger::info(
-    std::format(
-        "Программа запущена. Рабочая папка: {}",
-        error ? "не удалось определить" : workingDirectory.string()
-    )
-);
-
-Storage::ensureDataFiles();
-
-if (!std::filesystem::exists(DataPaths::state)) {
-    initDatabase();
-    Storage::save(halls, catalog);
     Logger::info(
-        "Файл состояния не найден, создана начальная база данных."
+        std::format(
+            "Программа запущена. Рабочая папка: {}",
+            error ? "не удалось определить" : workingDirectory.string()
+        )
     );
-    return;
-}
 
-if (Storage::load(halls, catalog)) {
-    return;
-}
+    if (!Storage::ensureDataFiles()) {
+        throw std::runtime_error("Не удалось подготовить папку и служебные файлы.");
+    }
 
-std::cout << "Не удалось загрузить сохранённое состояние. "
-             "Будет создана начальная база данных.\n";
+    const bool stateExists = std::filesystem::exists(DataPaths::state, error);
+    if (error) {
+        throw std::runtime_error("Не удалось проверить файл сохранённого состояния.");
+    }
 
-Logger::warning("Загрузка состояния при запуске не удалась.");
+    if (!stateExists) {
+        initDatabase();
+        if (!Storage::save(halls, catalog)) {
+            throw std::runtime_error("Не удалось создать начальное состояние театра.");
+        }
+        Logger::info("Создана начальная база данных.");
+        return;
+    }
 
-Storage::quarantine();
-initDatabase();
-Storage::save(halls, catalog);
+    if (Storage::load(halls, catalog)) {
+        return;
+    }
 
-Logger::warning(
-    "Создана начальная база данных вместо повреждённой."
-);
+    // Повреждённый файл Storage уже перенёс в отдельную .broken-копию.
+    // Если исходный путь всё ещё существует, это ошибка доступа/ФС,
+    // поэтому нельзя молча перезаписывать его начальными данными.
+    error.clear();
+    const bool sourceStillExists = std::filesystem::exists(DataPaths::state, error);
+    if (error || sourceStillExists) {
+        throw std::runtime_error(
+            "Не удалось безопасно загрузить сохранённое состояние. "
+            "Исходный файл не был заменён; проверьте журнал."
+        );
+    }
+
+    std::cout << "Повреждённое состояние изолировано. Создана начальная база данных.\n";
+    initDatabase();
+    if (!Storage::save(halls, catalog)) {
+        throw std::runtime_error("Не удалось сохранить начальную базу данных.");
+    }
+    Logger::warning("После изоляции повреждённого файла создана начальная база данных.");
 }
 
 void MainMenu::clearInput() const {
-std::cin.clear();
-std::cin.ignore(
-(std::numeric_limits<std::streamsize>::max)(),
-'\n'
-);
+    std::cin.clear();
+    std::cin.ignore(
+        (std::numeric_limits<std::streamsize>::max)(),
+        '\n'
+    );
 }
 
 void MainMenu::initDatabase() {
-halls.clear();
-catalog.clear();
+    halls.clear();
+    catalog.clear();
 
-halls.emplace(1, 100);
-halls.emplace(2, 50);
+    halls.emplace(1, 100);
+    halls.emplace(2, 50);
 
-catalog.add(std::make_shared<Opera>(
-    "Гамлет", "Уильям Шекспир", 150, 16, true
-));
+    catalog.add(std::make_shared<Opera>(
+        "Гамлет", "Уильям Шекспир", 150, 16, true
+    ));
 
-catalog.add(std::make_shared<Ballet>(
-    "Щелкунчик", "Пётр Чайковский", 120, 6, 24
-));
+    catalog.add(std::make_shared<Ballet>(
+        "Щелкунчик", "Пётр Чайковский", 120, 6, 24
+    ));
 
-catalog.add(std::make_shared<Musical>(
-    "Ревизор", "Николай Гоголь", 140, 12, false
-));
+    catalog.add(std::make_shared<Musical>(
+        "Ревизор", "Николай Гоголь", 140, 12, false
+    ));
 
-catalog.add(std::make_shared<Opera>(
-    "Мастер и Маргарита", "Михаил Булгаков", 180, 16, false
-));
+    catalog.add(std::make_shared<Opera>(
+        "Мастер и Маргарита", "Михаил Булгаков", 180, 16, false
+    ));
 
-halls[0] += catalog[0];
-halls[0] += catalog[1];
+    halls[0] += catalog[0];
+    halls[0] += catalog[1];
 }
 
 namespace {
@@ -106,150 +120,127 @@ namespace {
 using Catalog = Collection<std::shared_ptr<Performance>>;
 
 void showMainMenu() {
-std::cout << "\n========== ТЕАТР ==========\n";
-std::cout << "1. Просмотреть каталог спектаклей\n";
-std::cout << "2. Управление залами\n";
-std::cout << "3. Сравнить спектакли\n";
-std::cout << "4. Добавить спектакль в каталог\n";
-std::cout << "5. Создать зал\n";
-std::cout << "6. Демонстрация полиморфизма\n";
-std::cout << "7. Работа с коллекцией спектаклей\n";
-std::cout << "8. Работа с файлами\n";
-std::cout << "0. Выход\n";
-std::cout << "Выберите действие: ";
+    std::cout << "\n========== ТЕАТР ==========\n";
+    std::cout << "1. Просмотреть каталог спектаклей\n";
+    std::cout << "2. Управление залами\n";
+    std::cout << "3. Сравнить спектакли\n";
+    std::cout << "4. Добавить спектакль в каталог\n";
+    std::cout << "5. Создать зал\n";
+    std::cout << "6. Демонстрация полиморфизма\n";
+    std::cout << "7. Работа с коллекцией спектаклей\n";
+    std::cout << "8. Работа с файлами\n";
+    std::cout << "0. Выход\n";
+    std::cout << "Выберите действие: ";
 }
 
-void finishWork(
-const Collection<Hall>& halls,
-const Catalog& catalog
-) {
-if (!Storage::save(halls, catalog)) {
-std::cout << "Не удалось сохранить состояние при выходе. "
-"Подробности — в журнале.\n";
-}
+void finishWork(const Collection<Hall>& halls, const Catalog& catalog) {
+    if (!Storage::save(halls, catalog)) {
+        std::cout << "Не удалось сохранить состояние при выходе. Проверьте журнал.\n";
+    }
 
-Logger::info("Программа завершена.");
-std::cout << "Программа завершена.\n";
+    Logger::info("Программа завершена.");
+    std::cout << "Программа завершена.\n";
 }
 
 void processMainMenuChoice(
-int choice,
-Collection<Hall>& halls,
-Catalog& catalog,
-bool& running
+    int choice,
+    Collection<Hall>& halls,
+    Catalog& catalog,
+    bool& running
 ) {
-switch (choice) {
-case 1:
-Logger::info("Пользователь открыл каталог спектаклей.");
-PerformanceMenu::showAll(catalog);
-break;
-
-case 2:
-    Logger::info("Пользователь открыл управление залами.");
-    HallMenu::manage(halls, catalog);
-    Storage::save(halls, catalog);
-    break;
-
-case 3:
-    Logger::info("Пользователь запустил сравнение спектаклей.");
-    PerformanceMenu::compare(catalog);
-    break;
-
-case 4:
-    Logger::info("Пользователь выбрал добавление спектакля.");
-    PerformanceMenu::create(catalog);
-    Storage::save(halls, catalog);
-    break;
-
-case 5:
-    Logger::info("Пользователь выбрал создание зала.");
-    HallMenu::create(halls);
-    Storage::save(halls, catalog);
-    break;
-
-case 6:
-    Logger::info("Пользователь открыл демонстрацию полиморфизма.");PerformanceMenu::showInheritanceDemo();
-    break;
-
-case 7:
-    Logger::info(
-        "Пользователь открыл управление коллекцией спектаклей."
-    );
-    PerformanceMenu::manageCollection(catalog, halls);
-    Storage::save(halls, catalog);
-    break;
-
-case 8:
-    FileMenu::run(halls, catalog);
-    break;
-
-case 0:
-    Logger::info("Пользователь выбрал выход из программы.");
-    finishWork(halls, catalog);
-    running = false;
-    break;
-
-default:
-    std::cout << "Такого пункта меню нет.\n";
-    Logger::warning(
-        std::format(
-            "Выбран несуществующий пункт главного меню: {}.",
-            choice
-        )
-    );
-}
-}
-
-}
-
-void MainMenu::run() {
-bool running = true;
-
-while (running) {
-    try {
-        showMainMenu();
-
-        int choice = -1;
-
-        if (!InputReader::readInteger(choice, "главное меню")) {
-            continue;
-        }
-
-        processMainMenuChoice(choice, halls, catalog, running);
-
-    } catch (const InputClosedException&) {
-        std::cout << "\nПоток ввода закрыт. Завершение работы.\n";
-        Logger::warning(
-            "Ввод закрыт, выполняется завершение работы."
-        );
+    switch (choice) {
+    case 1:
+        Logger::info("Открыт каталог спектаклей.");
+        PerformanceMenu::showAll(catalog);
+        break;
+    case 2:
+        Logger::info("Открыто управление залами.");
+        HallMenu::manage(halls, catalog);
+        Storage::save(halls, catalog);
+        break;
+    case 3:
+        Logger::info("Запущено сравнение спектаклей.");
+        PerformanceMenu::compare(catalog);
+        break;
+    case 4:
+        Logger::info("Выбрано добавление спектакля.");
+        PerformanceMenu::create(catalog);
+        Storage::save(halls, catalog);
+        break;
+    case 5:
+        Logger::info("Выбрано создание зала.");
+        HallMenu::create(halls);
+        Storage::save(halls, catalog);
+        break;
+    case 6:
+        Logger::info("Открыта демонстрация полиморфизма.");
+        PerformanceMenu::showInheritanceDemo();
+        break;
+    case 7:
+        Logger::info("Открыто управление коллекцией спектаклей.");
+        PerformanceMenu::manageCollection(catalog, halls);
+        Storage::save(halls, catalog);
+        break;
+    case 8:
+        FileMenu::run(halls, catalog);
+        break;
+    case 0:
+        Logger::info("Выбран выход из программы.");
         finishWork(halls, catalog);
         running = false;
-
-    } catch (const InvalidDataException& e) {
-        std::cout << "Ошибка данных: " << e.what() << '\n';
-        Logger::exception("Главное меню", e);
-
-    } catch (const DuplicateHallException& e) {
-        std::cout << "Ошибка создания зала: " << e.what() << '\n';
-        Logger::exception("Главное меню", e);
-
-    } catch (const CapacityExceededException& e) {
-        std::cout << "Превышена вместимость зала: "
-                  << e.what() << '\n';
-        Logger::exception("Главное меню", e);
-
-    } catch (const NotFoundException& e) {
-        std::cout << "Элемент не найден: " << e.what() << '\n';
-        Logger::exception("Главное меню", e);
-
-    } catch (const OutOfRangeException& e) {
-        std::cout << "Выход за границы коллекции: "
-                  << e.what() << '\n';
-        Logger::exception("Главное меню", e);
-
-    } catch (const InvalidOperationException& e) {
-        std::cout << "Недопустимая операция: " << e.what() << '\n';
-        Logger::exception("Главное меню", e);
+        break;
+    default:
+        std::cout << "Такого пункта меню нет.\n";
+        Logger::warning(
+            std::format("Выбран несуществующий пункт главного меню: {}.", choice)
+        );
     }
 }
+
+} // namespace
+
+void MainMenu::run() {
+    bool running = true;
+
+    while (running) {
+        try {
+            showMainMenu();
+            int choice = -1;
+
+            if (!InputReader::readInteger(choice, "главное меню")) {
+                continue;
+            }
+
+            processMainMenuChoice(choice, halls, catalog, running);
+        } catch (const InputClosedException&) {
+            std::cout << "\nПоток ввода закрыт. Завершение работы.\n";
+            Logger::warning("Ввод закрыт, выполняется завершение работы.");
+            finishWork(halls, catalog);
+            running = false;
+        } catch (const InvalidDataException& error) {
+            std::cout << "Ошибка данных: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const DuplicateHallException& error) {
+            std::cout << "Ошибка создания зала: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const CapacityExceededException& error) {
+            std::cout << "Превышена вместимость зала: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const NotFoundException& error) {
+            std::cout << "Элемент не найден: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const OutOfRangeException& error) {
+            std::cout << "Выход за границы коллекции: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const InvalidOperationException& error) {
+            std::cout << "Недопустимая операция: " << error.what() << '\n';
+            Logger::exception("Главное меню", error);
+        } catch (const std::exception& error) {
+            std::cout << "Непредвиденная ошибка. Проверьте журнал.\n";
+            Logger::exception("Главное меню", error);
+        } catch (...) {
+            std::cout << "Неизвестная ошибка. Проверьте журнал.\n";
+            Logger::error("Главное меню: неизвестная ошибка.");
+        }
+    }
 }

@@ -22,86 +22,74 @@ constexpr std::size_t journalLinesToShow = 50;
 
 void showFileMenu() {
     std::cout << "\n========== РАБОТА С ФАЙЛАМИ ==========\n";
-    std::cout << "1. Сохранить состояние системы\n";
-    std::cout << "2. Загрузить состояние системы\n";
-    std::cout << "3. Сформировать текстовый отчёт\n";
-    std::cout << "4. Просмотреть журнал действий\n";
-    std::cout << "5. Показать расположение файлов\n";
-    std::cout << "6. Вернуться в главное меню\n";
+    std::cout << "1. Сохранить текущее состояние\n";
+    std::cout << "2. Загрузить сохранённое состояние\n";
+    std::cout << "3. Экспортировать состояние в export.txt\n";
+    std::cout << "4. Импортировать состояние из import.txt\n";
+    std::cout << "5. Сформировать отчёт о текущем состоянии\n";
+    std::cout << "6. Просмотреть журнал действий\n";
+    std::cout << "7. Показать расположение файлов\n";
+    std::cout << "8. Вернуться в главное меню\n";
     std::cout << "Выберите действие: ";
 }
 
-void saveState(
-    const Collection<Hall>& halls,
-    const Catalog& catalog
-) {
-    Logger::info("Пользователь запросил сохранение состояния.");
+void saveState(const Collection<Hall>& halls, const Catalog& catalog) {
+    Logger::info("Запрошено сохранение состояния.");
 
     if (Storage::save(halls, catalog)) {
-        std::cout << "Состояние успешно сохранено: "
-                  << DataPaths::state << '\n';
+        std::cout << "Состояние сохранено: " << DataPaths::state << '\n';
     } else {
-        std::cout << "Не удалось сохранить состояние. "
-                     "Подробности — в журнале.\n";
+        std::cout << "Не удалось сохранить состояние. Проверьте журнал.\n";
     }
 }
 
-void loadState(
-    Collection<Hall>& halls,
-    Catalog& catalog
-) {
-    Logger::info("Пользователь запросил загрузку состояния.");
-
-    std::error_code pathError;
-    const fs::path absolutePath = fs::absolute(
-        DataPaths::state,
-        pathError
-    );
-
-    std::cout << "Файл загрузки: "
-              << (pathError ? DataPaths::state : absolutePath.string())
-              << '\n';
+void loadState(Collection<Hall>& halls, Catalog& catalog) {
+    Logger::info("Запрошена загрузка сохранённого состояния.");
 
     if (Storage::load(halls, catalog)) {
-        std::cout << "Состояние успешно загружено: "
-                  << DataPaths::state << '\n';
-        return;
+        std::cout << "Состояние загружено: " << DataPaths::state << '\n';
+    } else {
+        std::cout << "Загрузка отклонена. Текущие данные не изменены; подробности в журнале.\n";
     }
-
-    std::vector<std::string> errorLines;
-
-    if (Logger::readLastLines(errorLines, 1) && !errorLines.empty()) {
-        std::cout << "Причина отказа: " << errorLines.back() << '\n';
-    }
-
-    std::cout << "Не удалось загрузить состояние. "
-                 "Текущие данные не изменены.\n";
 }
 
-void createReport(
-    const Collection<Hall>& halls,
-    const Catalog& catalog
-) {
-    Logger::info("Пользователь запросил формирование отчёта.");
+void exportState(const Collection<Hall>& halls, const Catalog& catalog) {
+    Logger::info("Запрошен экспорт состояния.");
+
+    if (Storage::exportState(halls, catalog)) {
+        std::cout << "Файл экспорта создан: " << DataPaths::exportFile << '\n';
+    } else {
+        std::cout << "Не удалось выполнить экспорт. Проверьте журнал.\n";
+    }
+}
+
+void importState(Collection<Hall>& halls, Catalog& catalog) {
+    Logger::info("Запрошен импорт состояния.");
+
+    if (Storage::importState(halls, catalog)) {
+        std::cout << "Данные импортированы из: " << DataPaths::importFile << '\n';
+    } else {
+        std::cout << "Импорт отклонён. Текущие данные не изменены; проверьте журнал.\n";
+    }
+}
+
+void createReport(const Collection<Hall>& halls, const Catalog& catalog) {
+    Logger::info("Запрошено формирование отчёта по текущему состоянию.");
 
     if (Storage::createReport(halls, catalog)) {
-        std::cout << "Отчёт сформирован: "
-                  << DataPaths::report << '\n';
+        std::cout << "Отчёт сформирован: " << DataPaths::report << '\n';
     } else {
-        std::cout << "Не удалось сформировать отчёт. "
-                     "Подробности — в журнале.\n";
+        std::cout << "Не удалось сформировать отчёт. Проверьте журнал.\n";
     }
 }
 
 void showJournal() {
     std::vector<std::string> lines;
-
-    Logger::info("Пользователь открыл просмотр журнала.");
+    Logger::info("Открыт просмотр журнала.");
 
     if (!Logger::readLastLines(lines, journalLinesToShow)) {
-        std::cout << "Не удалось открыть журнал: "
-                  << Logger::path() << '\n';
-        Logger::error("Не удалось прочитать журнал для просмотра.");
+        std::cout << "Не удалось прочитать журнал: " << Logger::path() << '\n';
+        Logger::error("Не удалось прочитать журнал.");
         return;
     }
 
@@ -115,55 +103,74 @@ void showJournal() {
     }
 }
 
-void printFileInfo(
-    const std::string& title,
-    const fs::path& path
-) {
+void printFileInfo(const std::string& title, const fs::path& path) {
     std::error_code error;
     const fs::path absolute = fs::absolute(path, error);
 
     std::cout << title << ": "
               << (error ? path.string() : absolute.string());
 
-    if (!fs::exists(path, error)) {
-        std::cout << " (ещё не создан)\n";
-    } else if (fs::is_regular_file(path, error)) {
-        const auto size = fs::file_size(path, error);
+    error.clear();
+    const bool exists = fs::exists(path, error);
+    if (error) {
+        std::cout << " (ошибка проверки)\n";
+        Logger::error(std::format("Не удалось проверить путь {}.", path.string()));
+        return;
+    }
 
-        if (error) {
-            std::cout << " (размер неизвестен)\n";
-        } else {
-            std::cout << std::format(" ({} байт)\n", size);
-        }
+    if (!exists) {
+        std::cout << " (ещё не создан)\n";
+        return;
+    }
+
+    const bool directory = fs::is_directory(path, error);
+    if (error) {
+        std::cout << " (ошибка определения типа)\n";
+        Logger::error(std::format("Не удалось определить тип пути {}.", path.string()));
+        return;
+    }
+
+    if (directory) {
+        std::cout << " (каталог)\n";
+        return;
+    }
+
+    const bool regularFile = fs::is_regular_file(path, error);
+    if (error || !regularFile) {
+        std::cout << " (не обычный файл)\n";
+        Logger::error(std::format("Путь {} не является обычным файлом.", path.string()));
+        return;
+    }
+
+    const auto size = fs::file_size(path, error);
+    if (error) {
+        std::cout << " (размер неизвестен)\n";
+        Logger::error(std::format("Не удалось получить размер файла {}.", path.string()));
     } else {
-        std::cout << '\n';
+        std::cout << std::format(" ({} байт)\n", size);
     }
 }
 
 void showLocations() {
-    Logger::info("Пользователь открыл расположение файлов.");
+    Logger::info("Открыто расположение файлов.");
 
     std::cout << "\nРасположение файлов:\n";
-
-    printFileInfo("Папка данных      ", DataPaths::directory);
-    printFileInfo("Состояние системы ", DataPaths::state);
-    printFileInfo("Текстовый отчёт   ", DataPaths::report);
-    printFileInfo("Журнал действий   ", DataPaths::journal);
+    printFileInfo("Папка данных       ", DataPaths::directory);
+    printFileInfo("Внутреннее состояние", DataPaths::state);
+    printFileInfo("Файл импорта       ", DataPaths::importFile);
+    printFileInfo("Файл экспорта      ", DataPaths::exportFile);
+    printFileInfo("Текстовый отчёт    ", DataPaths::report);
+    printFileInfo("Журнал действий    ", DataPaths::journal);
 }
 
-}
+} // namespace
 
-void FileMenu::run(
-    Collection<Hall>& halls,
-    Catalog& catalog
-) {
-    Logger::info("Пользователь открыл меню работы с файлами.");
-
+void FileMenu::run(Collection<Hall>& halls, Catalog& catalog) {
+    Logger::info("Открыто меню работы с файлами.");
     bool running = true;
 
     while (running) {
         showFileMenu();
-
         int choice = -1;
 
         if (!InputReader::readInteger(choice, "меню работы с файлами")) {
@@ -174,38 +181,34 @@ void FileMenu::run(
         case 1:
             saveState(halls, catalog);
             break;
-
         case 2:
             loadState(halls, catalog);
             break;
-
         case 3:
+            exportState(halls, catalog);
+            break;
+        case 4:
+            importState(halls, catalog);
+            break;
+        case 5:
             createReport(halls, catalog);
             break;
-
-        case 4:
+        case 6:
             showJournal();
             break;
-
-        case 5:
+        case 7:
             showLocations();
             break;
-
-        case 6:
+        case 8:
             running = false;
             break;
-
         default:
             std::cout << "Такого пункта меню нет.\n";
-
             Logger::warning(
-                std::format(
-                    "Выбран несуществующий пункт меню файлов: {}.",
-                    choice
-                )
+                std::format("Выбран несуществующий пункт меню файлов: {}.", choice)
             );
         }
     }
 
-    Logger::info("Пользователь вышел из меню работы с файлами.");
+    Logger::info("Выполнен выход из меню работы с файлами.");
 }

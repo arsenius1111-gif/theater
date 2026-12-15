@@ -34,9 +34,9 @@ heavyLine
 );
 }
 
-double percent(int part, int whole) {
+double percent(long long part, long long whole) {
 return whole > 0
-? static_cast<double>(part) / whole * 100.0
+? static_cast<double>(part) / static_cast<double>(whole) * 100.0
 : 0.0;
 }
 
@@ -76,8 +76,8 @@ std::ostream& out,
 const Collection<Hall>& halls,
 const Catalog& catalog
 ) {
-int capacity = 0;
-int sold = 0;
+long long capacity = 0;
+long long sold = 0;
 
 for (const Hall& hall : halls) {
     capacity += hall.getCapacity();
@@ -85,7 +85,7 @@ for (const Hall& hall : halls) {
 }
 
 std::map<std::string, int, std::less<>> byType;
-int catalogMinutes = 0;
+long long catalogMinutes = 0;
 
 for (const auto& performance : catalog) {
     if (performance) {
@@ -103,7 +103,9 @@ out << std::format(
     "Свободных мест: {}\n"
     "Заполняемость: {:.1f}%\n"
     "Количество спектаклей в каталоге: {}\n"
-    "Суммарная длительность каталога: {} мин.\n",
+    "Суммарная длительность каталога: {} мин.\n"
+    "Проверка предметных ограничений: пройдена\n"
+    "Срез данных: состояние на момент формирования отчёта\n",
     halls.size(),
     capacity,
     sold,

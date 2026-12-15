@@ -28,8 +28,11 @@ Makefile
 *.userosscache
 *.sln.docstates
 
-# Temporary files
+# Temporary and recovery files
 *.tmp
+*.tmp_*
+*.backup_*
+*.broken_*
 *.log
 
 # Program output
