@@ -41,3 +41,5 @@ Makefile
 # OS files
 .DS_Store
 Thumbs.db
+/data/include/
+/data/src/
