@@ -91,9 +91,10 @@ void validateHallRepertoire(
     std::size_t& totalLinks
 ) {
     const auto& repertoire = hall.getPerformances();
-    const std::size_t remainingLinks = DomainRules::maxTotalRepertoireLinks - totalLinks;
 
-    if (repertoire.size() > DomainRules::maxRecords ||
+    if (const std::size_t remainingLinks =
+            DomainRules::maxTotalRepertoireLinks - totalLinks;
+        repertoire.size() > DomainRules::maxRecords ||
         repertoire.size() > remainingLinks) {
         throw InvalidDataException(
             "Общее количество связей залов со спектаклями превышает допустимый предел."
@@ -457,9 +458,9 @@ bool Storage::createReport(
 
 bool Storage::quarantine(const fs::path& path) {
     fs::path quarantinedPath;
-    std::string errorMessage;
 
-    if (!FileOperations::quarantine(path, quarantinedPath, errorMessage)) {
+    if (std::string errorMessage;
+        !FileOperations::quarantine(path, quarantinedPath, errorMessage)) {
         Logger::error(errorMessage);
         return false;
     }

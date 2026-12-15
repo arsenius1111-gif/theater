@@ -9,6 +9,7 @@
 
 #include "../Exceptions/InvalidDataException.h"
 
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <format>
@@ -21,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace StateIO {
@@ -28,6 +30,21 @@ namespace StateIO {
 namespace {
 
 constexpr std::size_t maxLineLength = 4096;
+constexpr std::array<unsigned char, 3> utf8BomBytes{0xEFU, 0xBBU, 0xBFU};
+
+[[nodiscard]] bool startsWithUtf8Bom(const std::string& value) noexcept {
+    if (value.size() < utf8BomBytes.size()) {
+        return false;
+    }
+
+    for (std::size_t index = 0; index < utf8BomBytes.size(); ++index) {
+        if (static_cast<unsigned char>(value[index]) != utf8BomBytes[index]) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 struct PerformanceRecord {
     std::size_t id = 0;
@@ -91,9 +108,8 @@ std::string readRequiredLine(
         line.pop_back();
     }
 
-    if (const std::string_view utf8Bom = "\357\273\277";
-        allowUtf8Bom && line.starts_with(utf8Bom)) {
-        line.erase(0, utf8Bom.size());
+    if (allowUtf8Bom && startsWithUtf8Bom(line)) {
+        line.erase(0, utf8BomBytes.size());
     }
 
     if (line.empty()) {
@@ -118,15 +134,15 @@ std::string readRequiredLine(
     return line;
 }
 
-template <typename ParsedValue>
+template <typename ParsedValue, typename Parser>
 void parseExactLine(
     const std::string& line,
     std::string_view description,
     ParsedValue& parsedValue,
-    void (*parser)(std::istream&, ParsedValue&)
+    Parser&& parser
 ) {
     std::istringstream input(line);
-    parser(input, parsedValue);
+    std::forward<Parser>(parser)(input, parsedValue);
     input >> std::ws;
 
     if (input.peek() != std::char_traits<char>::eof()) {

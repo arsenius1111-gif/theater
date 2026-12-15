@@ -29,7 +29,7 @@ namespace TextValidation {
         return false;
     }
 
-    const std::byte firstByte = static_cast<std::byte>(
+    const auto firstByte = static_cast<std::byte>(
         static_cast<unsigned char>(value[index])
     );
     const unsigned int first = std::to_integer<unsigned int>(firstByte);
@@ -60,7 +60,7 @@ namespace TextValidation {
     constexpr std::byte payloadMask{0x3F};
 
     for (std::size_t offset = 1; offset < sequenceLength; ++offset) {
-        const std::byte nextByte = static_cast<std::byte>(
+        const auto nextByte = static_cast<std::byte>(
             static_cast<unsigned char>(value[index + offset])
         );
         const unsigned int next = std::to_integer<unsigned int>(nextByte);

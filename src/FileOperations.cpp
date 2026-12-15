@@ -62,29 +62,6 @@ std::string timeSuffix() {
     return false;
 }
 
-class TemporaryFileGuard {
-public:
-    explicit TemporaryFileGuard(fs::path path)
-        : path_(std::move(path)) {}
-
-    TemporaryFileGuard(const TemporaryFileGuard&) = delete;
-    TemporaryFileGuard& operator=(const TemporaryFileGuard&) = delete;
-
-    ~TemporaryFileGuard() {
-        if (active_) {
-            std::error_code ignored;
-            fs::remove(path_, ignored);
-        }
-    }
-
-    void release() noexcept {
-        active_ = false;
-    }
-
-private:
-    fs::path path_;
-    bool active_ = true;
-};
 
 } // namespace
 
@@ -224,52 +201,33 @@ bool openInputFile(
 
 namespace detail {
 
-bool writeAtomicallyImpl(
-    const fs::path& filePath,
-    WriterCallback writer,
-    void* writerContext,
+TemporaryFileGuard::TemporaryFileGuard(fs::path path)
+    : path_(std::move(path)) {}
+
+TemporaryFileGuard::~TemporaryFileGuard() {
+    if (active_) {
+        std::error_code ignored;
+        fs::remove(path_, ignored);
+    }
+}
+
+void TemporaryFileGuard::release() noexcept {
+    active_ = false;
+}
+
+bool createTemporaryPath(
+    const fs::path& targetPath,
+    fs::path& temporaryPath,
     std::string& errorMessage
 ) {
-    if (!ensureParentDirectory(filePath, errorMessage)) {
-        return false;
-    }
+    return uniqueSiblingPath(targetPath, ".tmp", temporaryPath, errorMessage);
+}
 
-    fs::path temporary;
-    if (!uniqueSiblingPath(filePath, ".tmp", temporary, errorMessage)) {
-        return false;
-    }
-
-    TemporaryFileGuard temporaryGuard(temporary);
-    std::ofstream output(temporary, std::ios::out | std::ios::trunc | std::ios::binary);
-
-    if (!output.is_open()) {
-        errorMessage = std::format(
-            "Не удалось создать временный файл для {}.",
-            filePath.string()
-        );
-        return false;
-    }
-
-    writer(output, writerContext);
-    output.flush();
-
-    if (!output.good()) {
-        errorMessage = std::format(
-            "Ошибка записи временного файла для {}.",
-            filePath.string()
-        );
-        return false;
-    }
-
-    output.close();
-    if (output.fail()) {
-        errorMessage = std::format(
-            "Не удалось завершить запись временного файла для {}.",
-            filePath.string()
-        );
-        return false;
-    }
-
+bool commitTemporaryFile(
+    const fs::path& filePath,
+    const fs::path& temporaryPath,
+    std::string& errorMessage
+) {
     std::error_code error;
     const bool targetExists = fs::exists(filePath, error);
     if (error) {
@@ -307,7 +265,7 @@ bool writeAtomicallyImpl(
         }
     }
 
-    fs::rename(temporary, filePath, error);
+    fs::rename(temporaryPath, filePath, error);
     if (error) {
         const std::string replaceError = error.message();
 
@@ -333,13 +291,10 @@ bool writeAtomicallyImpl(
         return false;
     }
 
-    temporaryGuard.release();
-
     if (targetExists) {
         std::error_code removeError;
         fs::remove(backup, removeError);
-        // Невозможность удалить временную резервную копию не отменяет
-        // успешно выполненное сохранение; оставляем её для ручной очистки.
+        // Невозможность удалить резервную копию не отменяет сохранение.
     }
 
     return true;
