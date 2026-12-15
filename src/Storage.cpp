@@ -1,3 +1,4 @@
+
 #include "../include/Storage.h"
 
 #include "../include/DomainRules.h"
@@ -17,6 +18,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -48,7 +50,8 @@ void validatePerformance(
         );
     }
 
-    if (performance->getDuration() <= 0 || performance->getAgeRestriction() < 0) {
+    if (performance->getDuration() <= 0 ||
+        performance->getAgeRestriction() < 0) {
         throw InvalidDataException(
             "В каталоге обнаружены некорректные характеристики спектакля."
         );
@@ -71,16 +74,24 @@ void validateHallProperties(
     const Hall& hall,
     std::unordered_set<int>& hallNumbers
 ) {
-    if (hall.getNumber() <= 0 || hall.getCapacity() <= 0 ||
-        hall.getTicketsSold() < 0 || hall.getTicketsSold() > hall.getCapacity()) {
+    if (hall.getNumber() <= 0 ||
+        hall.getCapacity() <= 0 ||
+        hall.getTicketsSold() < 0 ||
+        hall.getTicketsSold() > hall.getCapacity()) {
         throw InvalidDataException(
-            std::format("В зале №{} обнаружены некорректные характеристики.", hall.getNumber())
+            std::format(
+                "В зале №{} обнаружены некорректные характеристики.",
+                hall.getNumber()
+            )
         );
     }
 
     if (!hallNumbers.insert(hall.getNumber()).second) {
         throw InvalidDataException(
-            std::format("Обнаружен повторяющийся номер зала: {}.", hall.getNumber())
+            std::format(
+                "Обнаружен повторяющийся номер зала: {}.",
+                hall.getNumber()
+            )
         );
     }
 }
@@ -100,11 +111,14 @@ void validateHallRepertoire(
             "Общее количество связей залов со спектаклями превышает допустимый предел."
         );
     }
+
     totalLinks += repertoire.size();
 
     int totalDuration = 0;
+
     for (const auto& performance : repertoire) {
-        if (!performance || !catalogItems.contains(performance.get())) {
+        if (!performance ||
+            !catalogItems.contains(performance.get())) {
             throw InvalidDataException(
                 std::format(
                     "Репертуар зала №{} содержит отсутствующий в каталоге спектакль.",
@@ -145,34 +159,47 @@ void validateState(
 ) {
     if (catalog.size() > DomainRules::maxRecords ||
         halls.size() > DomainRules::maxRecords) {
-        throw InvalidDataException("Количество записей превышает допустимый предел.");
+        throw InvalidDataException(
+            "Количество записей превышает допустимый предел."
+        );
     }
 
     std::unordered_set<const Performance*> catalogItems;
     catalogItems.reserve(catalog.size());
+
     validateCatalog(catalog, catalogItems);
 
     std::unordered_set<int> hallNumbers;
     hallNumbers.reserve(halls.size());
+
     std::size_t totalLinks = 0;
 
     for (const Hall& hall : halls) {
-        validateHall(hall, catalogItems, hallNumbers, totalLinks);
+        validateHall(
+            hall,
+            catalogItems,
+            hallNumbers,
+            totalLinks
+        );
     }
 }
 
 LoadedState parseState(std::istream& input) {
     LoadedState state;
+
     StateIO::readHeader(input);
     state.catalog = StateIO::readCatalog(input);
     state.halls = StateIO::readHalls(input, state.catalog);
     StateIO::readFooter(input);
 
     if (input.bad()) {
-        throw std::ios_base::failure("Ошибка чтения файла состояния.");
+        throw std::ios_base::failure(
+            "Ошибка чтения файла состояния."
+        );
     }
 
     validateState(state.halls, state.catalog);
+
     return state;
 }
 
@@ -180,7 +207,57 @@ std::string countsText(
     const Collection<Hall>& halls,
     const Catalog& catalog
 ) {
-    return std::format("спектаклей: {}, залов: {}", catalog.size(), halls.size());
+    return std::format(
+        "спектаклей: {}, залов: {}",
+        catalog.size(),
+        halls.size()
+    );
+}
+
+template <typename Operation>
+bool executeStorageOperation(
+    std::string_view operationName,
+    const fs::path& path,
+    std::string_view streamErrorDescription,
+    std::string_view filesystemErrorDescription,
+    std::string_view formatErrorDescription,
+    Operation&& operation
+) {
+    try {
+        return std::forward<Operation>(operation)();
+    } catch (const std::ios_base::failure& error) {
+        Logger::exception(
+            std::format(
+                "{}: {} {}",
+                operationName,
+                streamErrorDescription,
+                path.string()
+            ),
+            error
+        );
+    } catch (const fs::filesystem_error& error) {
+        Logger::exception(
+            std::format(
+                "{}: {} {}",
+                operationName,
+                filesystemErrorDescription,
+                path.string()
+            ),
+            error
+        );
+    } catch (const std::format_error& error) {
+        Logger::exception(
+            std::format(
+                "{}: {} {}",
+                operationName,
+                formatErrorDescription,
+                path.string()
+            ),
+            error
+        );
+    }
+
+    return false;
 }
 
 bool writeStateFile(
@@ -190,56 +267,58 @@ bool writeStateFile(
     std::string_view operationName
 ) {
     try {
-        validateState(halls, catalog);
+        return executeStorageOperation(
+            operationName,
+            path,
+            "ошибка потока для",
+            "ошибка файловой системы для",
+            "ошибка форматирования для",
+            [&]() {
+                validateState(halls, catalog);
 
-        if (std::string errorMessage;
-            !FileOperations::writeAtomically(
-                path,
-                [&halls, &catalog](std::ostream& output) {
-                    StateIO::writeHeader(output);
-                    StateIO::writeCatalog(output, catalog);
-                    StateIO::writeHalls(output, halls, catalog);
-                    StateIO::writeFooter(output);
-                },
-                errorMessage)) {
-            Logger::error(
-                std::format("{} не выполнено: {}", operationName, errorMessage)
-            );
-            return false;
-        }
+                if (std::string errorMessage;
+                    !FileOperations::writeAtomically(
+                        path,
+                        [&halls, &catalog](std::ostream& output) {
+                            StateIO::writeHeader(output);
+                            StateIO::writeCatalog(output, catalog);
+                            StateIO::writeHalls(output, halls, catalog);
+                            StateIO::writeFooter(output);
+                        },
+                        errorMessage)) {
+                    Logger::error(
+                        std::format(
+                            "{} не выполнено: {}",
+                            operationName,
+                            errorMessage
+                        )
+                    );
 
-        Logger::info(
-            std::format(
-                "{}: {} ({}).",
-                operationName,
-                path.string(),
-                countsText(halls, catalog)
-            )
+                    return false;
+                }
+
+                Logger::info(
+                    std::format(
+                        "{}: {} ({}).",
+                        operationName,
+                        path.string(),
+                        countsText(halls, catalog)
+                    )
+                );
+
+                return true;
+            }
         );
-        return true;
     } catch (const InvalidDataException& error) {
         Logger::exception(
-            std::format("{}: {}", operationName, path.string()),
+            std::format(
+                "{}: {}",
+                operationName,
+                path.string()
+            ),
             error
         );
-        return false;
-    } catch (const std::ios_base::failure& error) {
-        Logger::exception(
-            std::format("{}: ошибка потока для {}", operationName, path.string()),
-            error
-        );
-        return false;
-    } catch (const fs::filesystem_error& error) {
-        Logger::exception(
-            std::format("{}: ошибка файловой системы для {}", operationName, path.string()),
-            error
-        );
-        return false;
-    } catch (const std::format_error& error) {
-        Logger::exception(
-            std::format("{}: ошибка форматирования для {}", operationName, path.string()),
-            error
-        );
+
         return false;
     }
 }
@@ -251,49 +330,62 @@ bool readStateSnapshot(
 ) {
     std::ifstream input;
 
-    if (std::string errorMessage; !FileOperations::openInputFile(path, input, errorMessage)) {
+    if (std::string errorMessage;
+        !FileOperations::openInputFile(
+            path,
+            input,
+            errorMessage
+        )) {
         Logger::error(
-            std::format("{} отменена: {}", operationName, errorMessage)
+            std::format(
+                "{} отменена: {}",
+                operationName,
+                errorMessage
+            )
         );
+
         return false;
     }
 
     try {
-        loaded = parseState(input);
-        return true;
+        return executeStorageOperation(
+            operationName,
+            path,
+            "ошибка чтения",
+            "ошибка файловой системы для",
+            "ошибка разбора",
+            [&]() {
+                loaded = parseState(input);
+                return true;
+            }
+        );
     } catch (const InvalidDataException& error) {
         Logger::exception(
-            std::format("{} отклонена; данные не применены", operationName),
+            std::format(
+                "{} отклонена; данные не применены",
+                operationName
+            ),
             error
         );
 
         fs::path quarantinedPath;
+
         if (std::string quarantineError;
-            FileOperations::quarantine(path, quarantinedPath, quarantineError)) {
+            FileOperations::quarantine(
+                path,
+                quarantinedPath,
+                quarantineError
+            )) {
             Logger::warning(
-                std::format("Повреждённый файл сохранён: {}.", quarantinedPath.string())
+                std::format(
+                    "Повреждённый файл сохранён: {}.",
+                    quarantinedPath.string()
+                )
             );
         } else {
             Logger::error(quarantineError);
         }
-        return false;
-    } catch (const std::ios_base::failure& error) {
-        Logger::exception(
-            std::format("{}: ошибка чтения {}", operationName, path.string()),
-            error
-        );
-        return false;
-    } catch (const fs::filesystem_error& error) {
-        Logger::exception(
-            std::format("{}: ошибка файловой системы для {}", operationName, path.string()),
-            error
-        );
-        return false;
-    } catch (const std::format_error& error) {
-        Logger::exception(
-            std::format("{}: ошибка разбора {}", operationName, path.string()),
-            error
-        );
+
         return false;
     }
 }
@@ -305,11 +397,13 @@ bool loadStateFile(
     std::string_view operationName
 ) {
     LoadedState loaded;
+
     if (!readStateSnapshot(path, loaded, operationName)) {
         return false;
     }
 
-    // Применение данных происходит только после полного разбора и проверки.
+    // Применение данных происходит только после
+    // полного разбора и проверки.
     halls = std::move(loaded.halls);
     catalog = std::move(loaded.catalog);
 
@@ -321,6 +415,7 @@ bool loadStateFile(
             countsText(halls, catalog)
         )
     );
+
     return true;
 }
 
@@ -329,14 +424,22 @@ bool loadStateFile(
 bool Storage::ensureDataFiles() {
     std::string errorMessage;
 
-    if (!FileOperations::ensureParentDirectory(DataPaths::report, errorMessage)) {
+    if (!FileOperations::ensureParentDirectory(
+            DataPaths::report,
+            errorMessage)) {
         Logger::error(errorMessage);
         return false;
     }
 
-    for (const std::string& path : {DataPaths::report, DataPaths::journal}) {
+    for (const std::string& path : {
+            DataPaths::report,
+            DataPaths::journal
+        }) {
         errorMessage.clear();
-        if (!FileOperations::ensureFileExists(path, errorMessage)) {
+
+        if (!FileOperations::ensureFileExists(
+                path,
+                errorMessage)) {
             Logger::error(errorMessage);
             return false;
         }
@@ -350,7 +453,12 @@ bool Storage::save(
     const Catalog& catalog,
     const fs::path& path
 ) {
-    return writeStateFile(path, halls, catalog, "Сохранение состояния");
+    return writeStateFile(
+        path,
+        halls,
+        catalog,
+        "Сохранение состояния"
+    );
 }
 
 bool Storage::load(
@@ -358,7 +466,12 @@ bool Storage::load(
     Catalog& catalog,
     const fs::path& path
 ) {
-    return loadStateFile(halls, catalog, path, "Загрузка состояния");
+    return loadStateFile(
+        halls,
+        catalog,
+        path,
+        "Загрузка состояния"
+    );
 }
 
 bool Storage::exportState(
@@ -366,7 +479,12 @@ bool Storage::exportState(
     const Catalog& catalog,
     const fs::path& path
 ) {
-    return writeStateFile(path, halls, catalog, "Экспорт состояния");
+    return writeStateFile(
+        path,
+        halls,
+        catalog,
+        "Экспорт состояния"
+    );
 }
 
 bool Storage::importState(
@@ -375,12 +493,16 @@ bool Storage::importState(
     const fs::path& path
 ) {
     LoadedState imported;
-    if (!readStateSnapshot(path, imported, "Импорт состояния")) {
+
+    if (!readStateSnapshot(
+            path,
+            imported,
+            "Импорт состояния")) {
         return false;
     }
 
-    // Сначала надёжно сохраняем импорт во внутренний файл. Только после
-    // успешной записи меняем активные коллекции в памяти.
+    // Сначала надёжно сохраняем импорт во внутренний файл.
+    // Только после успешной записи меняем активные коллекции.
     if (!writeStateFile(
             DataPaths::state,
             imported.halls,
@@ -391,6 +513,7 @@ bool Storage::importState(
 
     halls = std::move(imported.halls);
     catalog = std::move(imported.catalog);
+
     Logger::info(
         std::format(
             "Импорт состояния завершён: {} ({}).",
@@ -398,6 +521,7 @@ bool Storage::importState(
             countsText(halls, catalog)
         )
     );
+
     return true;
 }
 
@@ -407,51 +531,55 @@ bool Storage::createReport(
     const fs::path& path
 ) {
     try {
-        validateState(halls, catalog);
-        const std::string reportText = Report::build(halls, catalog);
+        return executeStorageOperation(
+            "Формирование отчёта",
+            path,
+            "ошибка потока",
+            "ошибка файловой системы",
+            "ошибка форматирования",
+            [&]() {
+                validateState(halls, catalog);
 
-        if (std::string errorMessage;
-            !FileOperations::writeAtomically(
-                path,
-                [&reportText](std::ostream& output) { output << reportText; },
-                errorMessage)) {
-            Logger::error(
-                std::format("Формирование отчёта отменено: {}", errorMessage)
-            );
-            return false;
-        }
+                const std::string reportText =
+                    Report::build(halls, catalog);
 
-        Logger::info(
-            std::format(
-                "Отчёт сформирован: {} ({}).",
-                path.string(),
-                countsText(halls, catalog)
-            )
+                if (std::string errorMessage;
+                    !FileOperations::writeAtomically(
+                        path,
+                        [&reportText](std::ostream& output) {
+                            output << reportText;
+                        },
+                        errorMessage)) {
+                    Logger::error(
+                        std::format(
+                            "Формирование отчёта отменено: {}",
+                            errorMessage
+                        )
+                    );
+
+                    return false;
+                }
+
+                Logger::info(
+                    std::format(
+                        "Отчёт сформирован: {} ({}).",
+                        path.string(),
+                        countsText(halls, catalog)
+                    )
+                );
+
+                return true;
+            }
         );
-        return true;
     } catch (const InvalidDataException& error) {
         Logger::exception(
-            std::format("Формирование отчёта: {}", path.string()),
+            std::format(
+                "Формирование отчёта: {}",
+                path.string()
+            ),
             error
         );
-        return false;
-    } catch (const std::ios_base::failure& error) {
-        Logger::exception(
-            std::format("Формирование отчёта: ошибка потока {}", path.string()),
-            error
-        );
-        return false;
-    } catch (const fs::filesystem_error& error) {
-        Logger::exception(
-            std::format("Формирование отчёта: ошибка файловой системы {}", path.string()),
-            error
-        );
-        return false;
-    } catch (const std::format_error& error) {
-        Logger::exception(
-            std::format("Формирование отчёта: ошибка форматирования {}", path.string()),
-            error
-        );
+
         return false;
     }
 }
@@ -460,13 +588,21 @@ bool Storage::quarantine(const fs::path& path) {
     fs::path quarantinedPath;
 
     if (std::string errorMessage;
-        !FileOperations::quarantine(path, quarantinedPath, errorMessage)) {
+        !FileOperations::quarantine(
+            path,
+            quarantinedPath,
+            errorMessage
+        )) {
         Logger::error(errorMessage);
         return false;
     }
 
     Logger::warning(
-        std::format("Повреждённый файл сохранён: {}.", quarantinedPath.string())
+        std::format(
+            "Повреждённый файл сохранён: {}.",
+            quarantinedPath.string()
+        )
     );
+
     return true;
 }
