@@ -1,7 +1,7 @@
 THEATER_STATE 2
-PERFORMANCES 4
+PERFORMANCES nht
 PERFORMANCE 0 OPERA "Гамлет" "Уильям Шекспир" "Опера" 150 16 1
-PERFORMANCE 1 BALLET "Щелкунчик" "Пётр Чайковский" "Балет" 120 6 24
+PERFORMANCE 1 BALLET "Щtbелкунчи" "Пётр Чайковский" "Балет" 120 6 24
 PERFORMANCE 2 MUSICAL "Ревизор" "Николай Гоголь" "Мюзикл" 140 12 0
 PERFORMANCE 3 OPERA "Мастер и Маргарита" "Михаил Булгаков" "Опера" 180 16 0
 END_PERFORMANCES
