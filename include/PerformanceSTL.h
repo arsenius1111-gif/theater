@@ -21,8 +21,6 @@ using PerformancePtr = std::shared_ptr<Performance>;
 using Catalog = Collection<PerformancePtr>;
 using PerformanceVector = std::vector<PerformancePtr>;
 
-// Прозрачный хешер позволяет искать std::string-ключ по std::string_view
-// без создания временного объекта std::string.
 struct TransparentStringHash {
     using is_transparent = void;
 
@@ -31,9 +29,6 @@ struct TransparentStringHash {
     }
 };
 
-// КОНТЕЙНЕР 1: std::unordered_map.
-// Ключ — точное название спектакля; значение — все объекты с таким названием.
-// Вектор в значении сохраняет спектакли с повторяющимися названиями.
 using TitleIndex = std::unordered_map<
     std::string,
     PerformanceVector,
@@ -41,22 +36,14 @@ using TitleIndex = std::unordered_map<
     std::equal_to<>
 >;
 
-// КОНТЕЙНЕР 2: std::map.
-// Ключ — жанр; значение — все спектакли этого жанра.
-// std::less<> включает прозрачное сравнение и упорядочивает ключи.
 using GenreGroups = std::map<
     std::string,
     PerformanceVector,
     std::less<>
 >;
 
-// КОНТЕЙНЕР 3: std::multimap.
-// Ключ — длительность в минутах; значение — конкретный спектакль.
-// Контейнер разрешает несколько спектаклей с одинаковой длительностью.
 using DurationIndex = std::multimap<int, PerformancePtr>;
 
-// КОНТЕЙНЕР 4: std::set.
-// Хранит уникальные возрастные ограничения в отсортированном порядке.
 using AgeRestrictionSet = std::set<int>;
 
 struct SearchCriteria {
@@ -112,6 +99,6 @@ void sortByAgeRestriction(Catalog& catalog);
 
 [[nodiscard]] Statistics calculateStatistics(const Catalog& catalog);
 
-} // namespace PerformanceSTL
+} 
 
 #endif

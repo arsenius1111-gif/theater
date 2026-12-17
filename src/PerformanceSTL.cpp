@@ -18,8 +18,6 @@ bool matchesCriteria(
     }
 
     if (!criteria.director.empty()) {
-        // std::ranges::search выполняет поиск подстроки в C++20.
-        // Это сохраняет поиск части имени без перехода проекта на C++23.
         const std::string director = performance->getDirector();
         const auto directorMatch = std::ranges::search(
             director,
@@ -48,7 +46,7 @@ bool matchesCriteria(
     return true;
 }
 
-} // namespace
+} 
 
 PerformanceVector makeSnapshot(const Catalog& catalog) {
     PerformanceVector snapshot;
@@ -58,7 +56,6 @@ PerformanceVector makeSnapshot(const Catalog& catalog) {
 }
 
 TitleIndex buildTitleIndex(const Catalog& catalog) {
-    // Реальный экземпляр std::unordered_map создаётся здесь.
     TitleIndex titleIndex;
     titleIndex.reserve(catalog.size());
 
@@ -72,7 +69,6 @@ TitleIndex buildTitleIndex(const Catalog& catalog) {
 }
 
 GenreGroups groupByGenre(const Catalog& catalog) {
-    // Реальный экземпляр std::map создаётся и заполняется здесь.
     GenreGroups genreGroups;
 
     for (const auto& performance : catalog) {
@@ -85,7 +81,6 @@ GenreGroups groupByGenre(const Catalog& catalog) {
 }
 
 DurationIndex buildDurationIndex(const Catalog& catalog) {
-    // Реальный экземпляр std::multimap создаётся и заполняется здесь.
     DurationIndex durationIndex;
 
     for (const auto& performance : catalog) {
@@ -98,7 +93,6 @@ DurationIndex buildDurationIndex(const Catalog& catalog) {
 }
 
 AgeRestrictionSet collectAgeRestrictions(const Catalog& catalog) {
-    // Реальный экземпляр std::set собирает уникальные возрастные значения.
     AgeRestrictionSet ageRestrictions;
 
     for (const auto& performance : catalog) {
@@ -114,7 +108,6 @@ PerformanceVector findByTitle(
     const TitleIndex& index,
     std::string_view title
 ) {
-    // Heterogeneous lookup: поиск по string_view без создания std::string.
     const auto position = index.find(title);
     return position == index.end() ? PerformanceVector{} : position->second;
 }
@@ -314,4 +307,4 @@ Statistics calculateStatistics(const Catalog& catalog) {
     return statistics;
 }
 
-} // namespace PerformanceSTL
+} 
