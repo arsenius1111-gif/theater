@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 namespace PerformanceSTL {
@@ -16,9 +17,17 @@ bool matchesCriteria(
         return false;
     }
 
-    if (!criteria.director.empty() &&
-        performance->getDirector().find(criteria.director) == std::string::npos) {
-        return false;
+    if (!criteria.director.empty()) {
+        // std::ranges::search выполняет поиск подстроки в C++20.
+        // Это сохраняет поиск части имени без перехода проекта на C++23.
+        const std::string director = performance->getDirector();
+        const auto directorMatch = std::ranges::search(
+            director,
+            criteria.director
+        );
+        if (directorMatch.begin() == directorMatch.end()) {
+            return false;
+        }
     }
 
     if (!criteria.genre.empty() &&
@@ -26,12 +35,12 @@ bool matchesCriteria(
         return false;
     }
 
-    if (criteria.minimumDuration &&
+    if (criteria.minimumDuration.has_value() &&
         performance->getDuration() < *criteria.minimumDuration) {
         return false;
     }
 
-    if (criteria.maximumDuration &&
+    if (criteria.maximumDuration.has_value() &&
         performance->getDuration() > *criteria.maximumDuration) {
         return false;
     }
@@ -44,74 +53,75 @@ bool matchesCriteria(
 PerformanceVector makeSnapshot(const Catalog& catalog) {
     PerformanceVector snapshot;
     snapshot.reserve(catalog.size());
-    std::copy(catalog.begin(), catalog.end(), std::back_inserter(snapshot));
+    std::ranges::copy(catalog, std::back_inserter(snapshot));
     return snapshot;
 }
 
 TitleIndex buildTitleIndex(const Catalog& catalog) {
-    TitleIndex index;
-    index.reserve(catalog.size());
+    // Реальный экземпляр std::unordered_map создаётся здесь.
+    TitleIndex titleIndex;
+    titleIndex.reserve(catalog.size());
 
-    const auto snapshot = makeSnapshot(catalog);
-    for (const auto& performance : snapshot) {
+    for (const auto& performance : catalog) {
         if (performance) {
-            index[performance->getTitle()].push_back(performance);
+            titleIndex[performance->getTitle()].push_back(performance);
         }
     }
 
-    return index;
+    return titleIndex;
 }
 
 GenreGroups groupByGenre(const Catalog& catalog) {
-    GenreGroups groups;
+    // Реальный экземпляр std::map создаётся и заполняется здесь.
+    GenreGroups genreGroups;
 
-    const auto snapshot = makeSnapshot(catalog);
-    for (const auto& performance : snapshot) {
+    for (const auto& performance : catalog) {
         if (performance) {
-            groups[performance->getGenre()].push_back(performance);
+            genreGroups[performance->getGenre()].push_back(performance);
         }
     }
 
-    return groups;
+    return genreGroups;
 }
 
 DurationIndex buildDurationIndex(const Catalog& catalog) {
-    DurationIndex index;
+    // Реальный экземпляр std::multimap создаётся и заполняется здесь.
+    DurationIndex durationIndex;
 
-    const auto snapshot = makeSnapshot(catalog);
-    for (const auto& performance : snapshot) {
+    for (const auto& performance : catalog) {
         if (performance) {
-            index.emplace(performance->getDuration(), performance);
+            durationIndex.emplace(performance->getDuration(), performance);
         }
     }
 
-    return index;
+    return durationIndex;
 }
 
 AgeRestrictionSet collectAgeRestrictions(const Catalog& catalog) {
-    AgeRestrictionSet restrictions;
+    // Реальный экземпляр std::set собирает уникальные возрастные значения.
+    AgeRestrictionSet ageRestrictions;
 
-    const auto snapshot = makeSnapshot(catalog);
-    for (const auto& performance : snapshot) {
+    for (const auto& performance : catalog) {
         if (performance) {
-            restrictions.insert(performance->getAgeRestriction());
+            ageRestrictions.insert(performance->getAgeRestriction());
         }
     }
 
-    return restrictions;
+    return ageRestrictions;
 }
 
 PerformanceVector findByTitle(
     const TitleIndex& index,
-    const std::string& title
+    std::string_view title
 ) {
+    // Heterogeneous lookup: поиск по string_view без создания std::string.
     const auto position = index.find(title);
     return position == index.end() ? PerformanceVector{} : position->second;
 }
 
 PerformanceVector findByGenre(
     const GenreGroups& groups,
-    const std::string& genre
+    std::string_view genre
 ) {
     const auto position = groups.find(genre);
     return position == groups.end() ? PerformanceVector{} : position->second;
@@ -141,29 +151,25 @@ PerformanceVector findByCriteria(
     };
 
     PerformanceVector result;
-    const auto firstMatch = std::find_if(
-        snapshot.begin(), snapshot.end(), matches
-    );
+    const auto firstMatch = std::ranges::find_if(snapshot, matches);
 
     if (firstMatch == snapshot.end()) {
         return result;
     }
 
     result.push_back(*firstMatch);
-    std::copy_if(
+    const auto remaining = std::ranges::subrange(
         std::next(firstMatch),
-        snapshot.end(),
-        std::back_inserter(result),
-        matches
+        snapshot.end()
     );
+    std::ranges::copy_if(remaining, std::back_inserter(result), matches);
 
     return result;
 }
 
 void sortByDuration(Catalog& catalog, bool ascending) {
-    std::sort(
-        catalog.begin(),
-        catalog.end(),
+    std::ranges::sort(
+        catalog,
         [ascending](const PerformancePtr& left, const PerformancePtr& right) {
             if (!left) {
                 return static_cast<bool>(right);
@@ -180,9 +186,8 @@ void sortByDuration(Catalog& catalog, bool ascending) {
 }
 
 void sortByTitle(Catalog& catalog) {
-    std::sort(
-        catalog.begin(),
-        catalog.end(),
+    std::ranges::sort(
+        catalog,
         [](const PerformancePtr& left, const PerformancePtr& right) {
             if (!left) {
                 return static_cast<bool>(right);
@@ -196,9 +201,8 @@ void sortByTitle(Catalog& catalog) {
 }
 
 void sortByAgeRestriction(Catalog& catalog) {
-    std::sort(
-        catalog.begin(),
-        catalog.end(),
+    std::ranges::sort(
+        catalog,
         [](const PerformancePtr& left, const PerformancePtr& right) {
             if (!left) {
                 return static_cast<bool>(right);
@@ -215,50 +219,50 @@ Statistics calculateStatistics(const Catalog& catalog) {
     const auto snapshot = makeSnapshot(catalog);
     Statistics statistics;
 
-    statistics.total = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.total = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return static_cast<bool>(performance);
         }
     ));
 
-    statistics.balletCount = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.balletCount = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return performance && performance->getType() == "Балет";
         }
     ));
 
-    statistics.operaCount = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.operaCount = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return performance && performance->getType() == "Опера";
         }
     ));
 
-    statistics.musicalCount = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.musicalCount = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return performance && performance->getType() == "Мюзикл";
         }
     ));
 
-    statistics.upToTwoHoursCount = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.upToTwoHoursCount = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return performance && performance->getDuration() <= 120;
         }
     ));
 
-    statistics.longPerformancesCount = static_cast<std::size_t>(std::count_if(
-        snapshot.begin(), snapshot.end(),
+    statistics.longPerformancesCount = static_cast<std::size_t>(std::ranges::count_if(
+        snapshot,
         [](const PerformancePtr& performance) {
             return performance && performance->getDuration() >= 150;
         }
     ));
 
-    std::for_each(
-        snapshot.begin(), snapshot.end(),
+    std::ranges::for_each(
+        snapshot,
         [&statistics](const PerformancePtr& performance) {
             if (performance) {
                 statistics.totalDuration += performance->getDuration();
@@ -273,8 +277,8 @@ Statistics calculateStatistics(const Catalog& catalog) {
             static_cast<double>(statistics.totalDuration) /
             static_cast<double>(statistics.total);
 
-        const auto shortest = std::min_element(
-            snapshot.begin(), snapshot.end(),
+        const auto shortest = std::ranges::min_element(
+            snapshot,
             [](const PerformancePtr& left, const PerformancePtr& right) {
                 if (!left) {
                     return false;
@@ -286,8 +290,8 @@ Statistics calculateStatistics(const Catalog& catalog) {
             }
         );
 
-        const auto longest = std::max_element(
-            snapshot.begin(), snapshot.end(),
+        const auto longest = std::ranges::max_element(
+            snapshot,
             [](const PerformancePtr& left, const PerformancePtr& right) {
                 if (!left) {
                     return static_cast<bool>(right);

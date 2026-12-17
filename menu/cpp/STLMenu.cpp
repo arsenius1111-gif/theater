@@ -11,6 +11,7 @@
 #include <format>
 #include <iostream>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -71,7 +72,7 @@ void displayResults(const PerformanceVector& results) {
     }
 
     std::cout << "\nРезультаты поиска:\n";
-    std::for_each(results.begin(), results.end(), displayOne);
+    std::ranges::for_each(results, displayOne);
 }
 
 void showCatalogWithNumbers(const Catalog& catalog) {
@@ -83,8 +84,8 @@ void showCatalogWithNumbers(const Catalog& catalog) {
     }
 
     std::size_t index = 1;
-    std::for_each(
-        catalog.begin(), catalog.end(),
+    std::ranges::for_each(
+        catalog,
         [&index](const PerformancePtr& performance) {
             std::cout << std::format("\n{}.\n", index++);
             displayOne(performance);
@@ -138,7 +139,7 @@ void removePerformance(Catalog& catalog, Collection<Hall>& halls) {
 
     Logger::info(
         std::format(
-            "STL: удалён спектакль «{}»; ссылки из репертуаров залов удалены.",
+            "Удалён спектакль «{}»; ссылки из репертуаров залов удалены.",
             removedTitle
         )
     );
@@ -150,6 +151,7 @@ void searchByTitle(const Catalog& catalog) {
     const auto titleIndex = PerformanceSTL::buildTitleIndex(catalog);
     const auto results = PerformanceSTL::findByTitle(titleIndex, title);
 
+    // Поиск показывает полные объекты, а не количество совпадений.
     displayResults(results);
 }
 
@@ -200,14 +202,16 @@ void searchBySeveralCriteria(const Catalog& catalog) {
         return;
     }
 
-    if (criteria.minimumDuration && criteria.maximumDuration &&
+    if (criteria.minimumDuration.has_value() &&
+        criteria.maximumDuration.has_value() &&
         *criteria.minimumDuration > *criteria.maximumDuration) {
         std::cout << "Минимальная длительность не может превышать максимальную.\n";
         return;
     }
 
     if (criteria.director.empty() && criteria.genre.empty() &&
-        !criteria.minimumDuration && !criteria.maximumDuration) {
+        !criteria.minimumDuration.has_value() &&
+        !criteria.maximumDuration.has_value()) {
         std::cout << "Укажите хотя бы один критерий поиска.\n";
         return;
     }
@@ -252,7 +256,7 @@ void sortCatalog(Catalog& catalog) {
         return;
     }
 
-    Logger::info("STL: каталог отсортирован стандартным алгоритмом std::sort.");
+    Logger::info("Каталог спектаклей отсортирован.");
     std::cout << "Каталог отсортирован. Новый порядок будет сохранён при выходе из меню.\n";
     showCatalogWithNumbers(catalog);
 }
@@ -265,10 +269,10 @@ void showDurationExtremes(const Catalog& catalog) {
         return;
     }
 
-    std::cout << "\nСамый короткий спектакль (std::min_element):\n";
+    std::cout << "\nСамый короткий спектакль:\n";
     displayOne(statistics.shortest);
 
-    std::cout << "\nСамый длинный спектакль (std::max_element):\n";
+    std::cout << "\nСамый длинный спектакль:\n";
     displayOne(statistics.longest);
 }
 
@@ -290,7 +294,7 @@ void showStatistics(const Catalog& catalog) {
               << std::format("{:.1f}", statistics.averageDuration)
               << " мин.\n";
 
-    std::cout << "Уникальные возрастные ограничения (std::set): ";
+    std::cout << "Уникальные возрастные ограничения: ";
     if (statistics.ageRestrictions.empty()) {
         std::cout << "нет данных";
     } else {
@@ -318,9 +322,7 @@ void showGenreGroups(const Catalog& catalog) {
     for (const auto& [genre, performances] : groups) {
         std::cout << std::format("\n\nЖанр: {}\n", genre);
         std::cout << "Спектакли этого жанра:\n";
-        std::for_each(
-            performances.begin(), performances.end(), displayOne
-        );
+        std::ranges::for_each(performances, displayOne);
     }
 }
 
@@ -340,7 +342,7 @@ void showMenu() {
               << "\nВыберите действие: ";
 }
 
-} 
+} // namespace
 
 void STLMenu::run(
     Collection<Hall>& halls,

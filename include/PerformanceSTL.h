@@ -5,11 +5,13 @@
 #include "Performance.h"
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -19,19 +21,42 @@ using PerformancePtr = std::shared_ptr<Performance>;
 using Catalog = Collection<PerformancePtr>;
 using PerformanceVector = std::vector<PerformancePtr>;
 
+// Прозрачный хешер позволяет искать std::string-ключ по std::string_view
+// без создания временного объекта std::string.
+struct TransparentStringHash {
+    using is_transparent = void;
+
+    [[nodiscard]] std::size_t operator()(std::string_view value) const noexcept {
+        return std::hash<std::string_view>{}(value);
+    }
+};
+
+// КОНТЕЙНЕР 1: std::unordered_map.
 // Ключ — точное название спектакля; значение — все объекты с таким названием.
-// Вектор в значении позволяет корректно обрабатывать повторяющиеся названия.
-using TitleIndex = std::unordered_map<std::string, PerformanceVector>;
+// Вектор в значении сохраняет спектакли с повторяющимися названиями.
+using TitleIndex = std::unordered_map<
+    std::string,
+    PerformanceVector,
+    TransparentStringHash,
+    std::equal_to<>
+>;
 
+// КОНТЕЙНЕР 2: std::map.
 // Ключ — жанр; значение — все спектакли этого жанра.
-// std::map хранит ключи в отсортированном порядке.
-using GenreGroups = std::map<std::string, PerformanceVector>;
+// std::less<> включает прозрачное сравнение и упорядочивает ключи.
+using GenreGroups = std::map<
+    std::string,
+    PerformanceVector,
+    std::less<>
+>;
 
+// КОНТЕЙНЕР 3: std::multimap.
 // Ключ — длительность в минутах; значение — конкретный спектакль.
-// std::multimap допускает одинаковые ключи для разных спектаклей.
+// Контейнер разрешает несколько спектаклей с одинаковой длительностью.
 using DurationIndex = std::multimap<int, PerformancePtr>;
 
-// Множество уникальных возрастных ограничений, отсортированных по возрастанию.
+// КОНТЕЙНЕР 4: std::set.
+// Хранит уникальные возрастные ограничения в отсортированном порядке.
 using AgeRestrictionSet = std::set<int>;
 
 struct SearchCriteria {
@@ -63,12 +88,12 @@ struct Statistics {
 
 [[nodiscard]] PerformanceVector findByTitle(
     const TitleIndex& index,
-    const std::string& title
+    std::string_view title
 );
 
 [[nodiscard]] PerformanceVector findByGenre(
     const GenreGroups& groups,
-    const std::string& genre
+    std::string_view genre
 );
 
 [[nodiscard]] PerformanceVector findByDuration(
