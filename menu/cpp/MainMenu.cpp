@@ -2,6 +2,7 @@
 #include "HallMenu.h"
 #include "PerformanceMenu.h"
 #include "FileMenu.h"
+#include "STLMenu.h"
 #include "Ballet.h"
 #include "Musical.h"
 #include "Opera.h"
@@ -130,6 +131,7 @@ void showMainMenu() {
     std::cout << "6. Демонстрация полиморфизма\n";
     std::cout << "7. Работа с коллекцией спектаклей\n";
     std::cout << "8. Работа с файлами\n";
+    std::cout << "9. Обработка каталога спектаклей\n";
     std::cout << "0. Выход\n";
     std::cout << "Выберите действие: ";
 }
@@ -184,6 +186,13 @@ void processMainMenuChoice(
         break;
     case 8:
         FileMenu::run(halls, catalog);
+        break;
+    case 9:
+        Logger::info("Открыта обработка каталога спектаклей.");
+        STLMenu::run(halls, catalog);
+        if (!Storage::save(halls, catalog)) {
+            std::cout << "Не удалось сохранить изменения каталога. Проверьте журнал.\n";
+        }
         break;
     case 0:
         Logger::info("Выбран выход из программы.");

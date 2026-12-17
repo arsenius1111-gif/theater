@@ -3,72 +3,57 @@
 
 #include <filesystem>
 #include <string>
-#include <system_error>
-#include <utility>
 
 namespace DataPaths {
 
-namespace detail {
+namespace fs = std::filesystem;
 
-// Ищет корень проекта вверх от текущей рабочей папки.
-// Корень определяется по main.cpp и include/Storage.h.
-inline std::filesystem::path findProjectRoot() {
+inline fs::path detectProjectRoot() {
     std::error_code error;
-    std::filesystem::path current = std::filesystem::current_path(error);
+    fs::path candidate = fs::current_path(error);
 
     if (error) {
-        return std::filesystem::path(".");
+        return fs::path(".");
     }
 
-    const std::filesystem::path originalDirectory = current;
-
-    for (std::size_t depth = 0; depth < 16; ++depth) {
+    // Поднимаемся вверх, пока не найдём маркеры корня проекта.
+    // Это позволяет запускать программу из корня, data или data/data.
+    while (!candidate.empty()) {
         error.clear();
-        const bool hasMain = std::filesystem::is_regular_file(
-            current / "main.cpp", error
-        );
+        const bool hasMain = fs::is_regular_file(candidate / "main.cpp", error);
+        if (error) {
+            error.clear();
+        }
 
-        error.clear();
-        const bool hasStorageHeader = std::filesystem::is_regular_file(
-            current / "include" / "Storage.h", error
-        );
+        const bool hasStorageHeader =
+            fs::is_regular_file(candidate / "include" / "Storage.h", error);
+        if (error) {
+            error.clear();
+        }
 
         if (hasMain && hasStorageHeader) {
-            return current;
+            return candidate;
         }
 
-        const std::filesystem::path parent = current.parent_path();
-        if (parent.empty() || parent == current) {
+        const fs::path parent = candidate.parent_path();
+        if (parent == candidate || parent.empty()) {
             break;
         }
-
-        current = parent;
+        candidate = parent;
     }
 
-    // Резервный вариант для запуска из отдельно скопированной папки data.
-    if (originalDirectory.filename() == "data") {
-        return originalDirectory.parent_path();
-    }
-
-    return originalDirectory;
+    // Резервный вариант для запуска вне дерева проекта:
+    // пути остаются относительными к текущему каталогу.
+    return fs::current_path(error);
 }
 
-inline std::filesystem::path resolveDataDirectory() {
-    return findProjectRoot() / "data";
-}
-
-inline const std::filesystem::path dataDirectory = resolveDataDirectory();
-
-} // namespace detail
-
-// Пути абсолютные: результат не зависит от того, запущена ли программа
-// из корня проекта или из вложенной папки.
-inline const std::string directory = detail::dataDirectory.string();
-inline const std::string state = (detail::dataDirectory / "state.txt").string();
-inline const std::string importFile = (detail::dataDirectory / "import.txt").string();
-inline const std::string exportFile = (detail::dataDirectory / "export.txt").string();
-inline const std::string report = (detail::dataDirectory / "report.txt").string();
-inline const std::string journal = (detail::dataDirectory / "theater.log").string();
+inline const fs::path projectRoot = detectProjectRoot();
+inline const std::string directory = (projectRoot / "data").string();
+inline const std::string state = (projectRoot / "data" / "state.txt").string();
+inline const std::string importFile = (projectRoot / "data" / "import.txt").string();
+inline const std::string exportFile = (projectRoot / "data" / "export.txt").string();
+inline const std::string report = (projectRoot / "data" / "report.txt").string();
+inline const std::string journal = (projectRoot / "data" / "theater.log").string();
 
 } // namespace DataPaths
 

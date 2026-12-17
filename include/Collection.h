@@ -1,6 +1,7 @@
 #ifndef COLLECTION_H
 #define COLLECTION_H
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -39,6 +40,13 @@ bool removeAt(std::size_t index) {
 
     items.erase(items.begin() + static_cast<std::ptrdiff_t>(index));
     return true;
+}
+
+template <typename Predicate>
+std::size_t removeIf(Predicate predicate) {
+    const std::size_t oldSize = items.size();
+    std::erase_if(items, std::move(predicate));
+    return oldSize - items.size();
 }
 
 T& get(std::size_t index) {
