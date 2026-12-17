@@ -63,7 +63,7 @@ std::string timeSuffix() {
 }
 
 
-}
+} // namespace
 
 bool ensureParentDirectory(const fs::path& filePath, std::string& errorMessage) {
     const fs::path parent = filePath.parent_path();

@@ -44,3 +44,11 @@ Thumbs.db
 /data/include/
 /data/src/
 /data/menu/cpp/
+# Исключаем случайные копии исходного проекта из каталога runtime-данных
+/data/data/
+/data/Exceptions/
+/data/menu/
+/data/.vscode/
+/data/main.cpp
+/data/README.md
+/data/.gitignore

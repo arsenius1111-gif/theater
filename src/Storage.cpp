@@ -455,6 +455,7 @@ bool loadStateFile(
         return false;
     }
 
+    // Данные применяются только после полного разбора и проверки.
     halls = std::move(loaded.halls);
     catalog = std::move(loaded.catalog);
 
@@ -470,7 +471,7 @@ bool loadStateFile(
     return true;
 }
 
-}
+} // namespace
 
 bool Storage::ensureDataFiles() {
     std::string errorMessage;
@@ -552,6 +553,8 @@ bool Storage::importState(
         return false;
     }
 
+    // Сначала надёжно сохраняем импорт во внутренний файл.
+    // Только после успешной записи меняем активные коллекции.
     if (!writeStateFile(
             DataPaths::state,
             imported.halls,

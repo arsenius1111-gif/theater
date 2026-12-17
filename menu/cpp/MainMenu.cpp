@@ -34,8 +34,9 @@ MainMenu::MainMenu() {
 
     Logger::info(
         std::format(
-            "Программа запущена. Рабочая папка: {}",
-            error ? "не удалось определить" : workingDirectory.string()
+            "Программа запущена. Рабочая папка: {}; каталог данных: {}",
+            error ? "не удалось определить" : workingDirectory.string(),
+            DataPaths::directory
         )
     );
 
@@ -61,6 +62,9 @@ MainMenu::MainMenu() {
         return;
     }
 
+    // Повреждённый файл Storage уже перенёс в отдельную .broken-копию.
+    // Если исходный путь всё ещё существует, это ошибка доступа/ФС,
+    // поэтому нельзя молча перезаписывать его начальными данными.
     if (const bool sourceStillExists = std::filesystem::exists(DataPaths::state, error);
         error || sourceStillExists) {
         throw FileOperationException(
