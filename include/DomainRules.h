@@ -20,6 +20,6 @@ inline constexpr std::size_t maxTotalRepertoireLinks = 100000;
         additionalDuration <= maxRepertoireMinutes - currentDuration;
 }
 
-} // namespace DomainRules
+} 
 
 #endif
